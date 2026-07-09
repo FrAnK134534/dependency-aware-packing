@@ -1,4 +1,4 @@
-from dapacking.tokenization import active_tokenizer_name, configure_tokenizer, count_tokens, tokenize, truncate_to_tokens
+from dapacking.utils.tokenization import active_tokenizer_name, configure_tokenizer, count_tokens, tokenize, truncate_to_tokens
 
 
 def test_simple_tokenizer_remains_default() -> None:

@@ -1,5 +1,5 @@
-from dapacking.dependency import dependency_score
-from dapacking.documents import Document
+from dapacking.graph.dependency import dependency_score
+from dapacking.data.documents import Document
 
 
 def test_import_dependency_score_detects_python_import() -> None:

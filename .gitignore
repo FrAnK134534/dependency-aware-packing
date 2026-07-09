@@ -9,15 +9,29 @@ __pycache__/
 venv/
 
 # Data and generated artifacts
-data/raw/*
-data/processed/*
-outputs/*
-experiments/notebooks/.ipynb_checkpoints/
+data_pipeline/raw/**
+data_pipeline/processed/**
+artifacts/**
 
 # Keep directory placeholders
-!data/raw/.gitkeep
-!data/processed/.gitkeep
-!outputs/.gitkeep
+!data_pipeline/raw/
+!data_pipeline/raw/.gitkeep
+!data_pipeline/processed/
+!data_pipeline/processed/.gitkeep
+!artifacts/
+!artifacts/.gitkeep
+!artifacts/local/
+!artifacts/local/.gitkeep
+!artifacts/local/logs/
+!artifacts/local/logs/.gitkeep
+!artifacts/local/outputs/
+!artifacts/local/outputs/.gitkeep
+!artifacts/server/
+!artifacts/server/.gitkeep
+!artifacts/server/outputs/
+!artifacts/server/outputs/.gitkeep
+!artifacts/evaluation/
+!artifacts/evaluation/.gitkeep
 
 # OS / editor
 .DS_Store

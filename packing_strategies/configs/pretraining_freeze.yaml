@@ -1,0 +1,51 @@
+experiment_name: dependency_aware_packing_pretraining_freeze
+
+default_model:
+  base_model: Qwen/Qwen2.5-Coder-7B
+  tokenizer: Qwen/Qwen2.5-Coder-7B
+  context_length: 8192
+  training_method: qlora
+  token_budget: 100M
+  seed: 42
+
+datasets:
+  primary: repo_main_v1
+  generalization: mixed_generalization_v1
+
+packing_methods:
+  required:
+    - same_repo
+    - bm25
+    - semantic
+    - datasculpt_lite
+    - dependency_aware_high_precision_hard_only
+    - dependency_aware_hard_then_weak_then_token_fit
+    - dependency_aware_hard_gate_soft_fill
+  ablations:
+    - random
+    - length_aware
+    - dependency_aware_hard_then_token_fit
+    - dependency_aware_high_precision_same_docs_random_order
+    - dependency_aware_high_precision_same_docs_reverse_order
+    - dependency_aware_hard_only
+    - dependency_aware_soft_rule_only
+    - dependency_aware_hard_plus_soft_rule
+    - dependency_aware_hard_plus_soft_same_docs_random_order
+    - dependency_aware_hard_plus_soft_same_docs_reverse_order
+
+relation_config:
+  main_high_precision: dependency_graph/configs/relations/main_high_precision.yaml
+  soft_rule_default: dependency_graph/configs/relations/soft_rule_default.yaml
+
+pretraining_gates:
+  max_utilization_gap_vs_baseline: 0.05
+  require_context_gain_controls: true
+  require_target_tokenizer_packing: true
+  require_dataset_card: true
+
+context_gain_expectation:
+  positive: dependency_edge
+  controls:
+    - same_group_non_edge
+    - random_cross_group
+  expected_order: dependency_edge > same_group_non_edge > random_cross_group

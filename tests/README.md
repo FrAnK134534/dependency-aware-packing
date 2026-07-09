@@ -1,6 +1,6 @@
 # Tests
 
-Tests cover the reusable research logic under `src/dapacking/`.
+Tests cover the reusable research logic under `implementation/src/dapacking/`.
 
 ## Main Coverage
 
@@ -9,10 +9,13 @@ test_dependency.py          Relation detection rules.
 test_edges.py               Dependency edge construction.
 test_edge_filter.py         High-precision edge filtering/reweighting.
 test_relation_config.py     Relation config loading.
+test_soft_dependency.py     Rule-based soft dependency construction.
+test_soft_edge_merge.py     Hard/soft edge merge behavior.
 test_packers.py             Packing methods and order ablations.
+test_method_names.py        Explicit method-name registry/config checks.
 test_stats.py               Packing summary metrics.
+test_pipeline_io_docs.py    Pipeline IO guide coverage.
 test_validation.py          Dependency-sensitive validation records.
-test_audit.py               Manual edge-review summaries.
 test_collectors.py          External corpus collectors.
 test_datasculpt_baseline.py DataSculpt adapter behavior.
 test_tokenization.py        Simple/HF tokenizer policy.

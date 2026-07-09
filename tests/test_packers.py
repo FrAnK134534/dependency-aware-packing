@@ -1,6 +1,8 @@
-from dapacking.documents import Document
-from dapacking.edges import DependencyEdge, write_dependency_edges
-from dapacking.packers import PackingConfig, build_packer
+from dapacking.data.documents import Document
+from dapacking.graph.edges import DependencyEdge, write_dependency_edges
+import pytest
+
+from dapacking.packing.packers import PackingConfig, available_packing_methods, build_packer
 
 
 def test_dependency_aware_packer_groups_related_docs() -> None:
@@ -14,7 +16,7 @@ def test_dependency_aware_packer_groups_related_docs() -> None:
         Document("other:README.md", "unrelated notes", {"repo": "other", "path": "README.md"}),
     ]
 
-    packer = build_packer(PackingConfig(method="dependency_aware", max_tokens=256))
+    packer = build_packer(PackingConfig(method="dependency_aware_full_graph", max_tokens=256))
     samples = packer.pack(docs)
 
     grouped_docids = [set(sample.docids) for sample in samples]
@@ -67,7 +69,7 @@ def test_datasculpt_lite_reports_semantic_stats() -> None:
     assert "redundant_pair_rate" in samples[0].stats
 
 
-def test_dependency_aware_v2_token_fit_adds_same_repo_fillers() -> None:
+def test_dependency_aware_hard_then_token_fit_adds_same_repo_fillers() -> None:
     docs = [
         Document("repo:src/utils.py", "def normalize(x): return x", {"repo": "repo", "path": "src/utils.py"}),
         Document(
@@ -83,7 +85,7 @@ def test_dependency_aware_v2_token_fit_adds_same_repo_fillers() -> None:
         Document("other:README.md", "unrelated project", {"repo": "other", "path": "README.md"}),
     ]
 
-    packer = build_packer(PackingConfig(method="dependency_aware_v2_token_fit", max_tokens=256))
+    packer = build_packer(PackingConfig(method="dependency_aware_hard_then_token_fit", max_tokens=256))
     samples = packer.pack(docs)
 
     grouped_docids = [set(sample.docids) for sample in samples]
@@ -93,7 +95,7 @@ def test_dependency_aware_v2_token_fit_adds_same_repo_fillers() -> None:
     )
 
 
-def test_dependency_aware_v2_strong_first_adds_strong_edges_before_fillers() -> None:
+def test_dependency_aware_hard_then_weak_then_token_fit_adds_strong_edges_before_fillers() -> None:
     docs = [
         Document("repo:src/utils.py", "def normalize(x): return x", {"repo": "repo", "path": "src/utils.py"}),
         Document(
@@ -104,35 +106,19 @@ def test_dependency_aware_v2_strong_first_adds_strong_edges_before_fillers() -> 
         Document("repo:src/peer.py", "def peer(): return 2", {"repo": "repo", "path": "src/peer.py"}),
     ]
 
-    packer = build_packer(PackingConfig(method="dependency_aware_v2_strong_first", max_tokens=256))
+    packer = build_packer(PackingConfig(method="dependency_aware_hard_then_weak_then_token_fit", max_tokens=256))
     samples = packer.pack(docs)
 
     assert samples[0].docids[:2] == ["repo:src/utils.py", "repo:tests/test_utils.py"]
 
 
-def test_dependency_aware_no_same_repo_still_uses_import_relation() -> None:
-    docs = [
-        Document("repo:src/utils.py", "def normalize(x): return x", {"repo": "repo", "path": "src/utils.py"}),
-        Document(
-            "repo:src/train.py",
-            "from utils import normalize\nprint(normalize(1))",
-            {"repo": "repo", "path": "src/train.py"},
-        ),
-    ]
-
-    packer = build_packer(PackingConfig(method="dependency_aware_no_same_repo", max_tokens=256))
-    samples = packer.pack(docs)
-
-    assert set(samples[0].docids) == {"repo:src/utils.py", "repo:src/train.py"}
-
-
-def test_dependency_aware_strong_edges_only_ignores_same_directory_only() -> None:
+def test_dependency_aware_hard_only_ignores_same_directory_only() -> None:
     docs = [
         Document("repo:src/a.py", "def alpha(): return 1", {"repo": "repo", "path": "src/a.py"}),
         Document("repo:src/b.py", "def beta(): return 2", {"repo": "repo", "path": "src/b.py"}),
     ]
 
-    packer = build_packer(PackingConfig(method="dependency_aware_strong_edges_only", max_tokens=256))
+    packer = build_packer(PackingConfig(method="dependency_aware_hard_only", max_tokens=256))
     samples = packer.pack(docs)
 
     grouped_docids = [set(sample.docids) for sample in samples]
@@ -140,7 +126,7 @@ def test_dependency_aware_strong_edges_only_ignores_same_directory_only() -> Non
 
 
 def test_high_precision_packer_scores_only_allowed_relations() -> None:
-    packer = build_packer(PackingConfig(method="dependency_aware_high_precision_only", max_tokens=256))
+    packer = build_packer(PackingConfig(method="dependency_aware_high_precision_hard_only", max_tokens=256))
     edges = [
         DependencyEdge(
             "repo:src/utils.py",
@@ -162,27 +148,6 @@ def test_high_precision_packer_scores_only_allowed_relations() -> None:
 
     assert scores["repo:src/utils.py"]["repo:src/train.py"] == 1.0
     assert "repo:README.md" not in scores
-
-
-def test_high_precision_packer_applies_relation_reliability() -> None:
-    packer = build_packer(
-        PackingConfig(
-            method="dependency_aware_high_precision_only",
-            max_tokens=256,
-            relation_reliability={"test_source_relation": 0.5},
-        )
-    )
-    edge = DependencyEdge(
-        "repo:src/model.py",
-        "repo:tests/test_model.py",
-        "test_source_relation+same_repo",
-        1.0,
-        {"labels": ["test_source_relation", "same_repo"]},
-    )
-
-    scores = packer._dependency_scores_from_edges([edge])  # type: ignore[attr-defined]
-
-    assert scores["repo:src/model.py"]["repo:tests/test_model.py"] == 0.45
 
 
 def test_high_precision_order_ablations_keep_same_doc_sets(tmp_path) -> None:
@@ -226,21 +191,162 @@ def test_high_precision_order_ablations_keep_same_doc_sets(tmp_path) -> None:
 
     base = build_packer(
         PackingConfig(
-            method="dependency_aware_high_precision_only",
+            method="dependency_aware_high_precision_hard_only",
             max_tokens=512,
             dependency_edges_path=str(edge_path),
         )
     ).pack(docs)
     random_order = build_packer(
         PackingConfig(
-            method="dependency_aware_high_precision_random_order",
+            method="dependency_aware_high_precision_same_docs_random_order",
             max_tokens=512,
             dependency_edges_path=str(edge_path),
         )
     ).pack(docs)
     reverse_order = build_packer(
         PackingConfig(
-            method="dependency_aware_high_precision_reverse_order",
+            method="dependency_aware_high_precision_same_docs_reverse_order",
+            max_tokens=512,
+            dependency_edges_path=str(edge_path),
+        )
+    ).pack(docs)
+
+    assert [set(sample.docids) for sample in random_order] == [set(sample.docids) for sample in base]
+    assert [set(sample.docids) for sample in reverse_order] == [set(sample.docids) for sample in base]
+    assert random_order[0].docids != base[0].docids
+    assert reverse_order[0].docids == list(reversed(base[0].docids))
+
+
+def test_old_dependency_method_names_are_removed() -> None:
+    old_names = {
+        "_".join(["dependency", "aware"]),
+        "_".join(["dependency", "aware", "v2", "token", "fit"]),
+        "_".join(["dependency", "aware", "v2", "strong", "first"]),
+        "_".join(["dependency", "aware", "strong", "edges", "only"]),
+        "_".join(["dependency", "aware", "high", "precision", "only"]),
+        "_".join(["dependency", "aware", "high", "precision", "random", "order"]),
+        "_".join(["dependency", "aware", "high", "precision", "reverse", "order"]),
+    }
+    assert old_names.isdisjoint(set(available_packing_methods()))
+    with pytest.raises(ValueError):
+        build_packer(
+            PackingConfig(
+                method="_".join(["dependency", "aware", "v2", "token", "fit"]),
+                max_tokens=256,
+            )
+        )
+
+
+def test_hard_plus_soft_packers_use_soft_rule_edges(tmp_path) -> None:
+    docs = [
+        Document(
+            "repo:src/model.py",
+            "class Model: pass",
+            {"repo": "repo", "path": "src/model.py", "source_type": "source"},
+        ),
+        Document(
+            "repo:docs/model.md",
+            "The Model API explains configuration and inference behavior.",
+            {"repo": "repo", "path": "docs/model.md", "source_type": "technical_doc"},
+        ),
+        Document(
+            "repo:examples/model_example.py",
+            "from model import Model\nm = Model()",
+            {"repo": "repo", "path": "examples/model_example.py", "source_type": "example"},
+        ),
+    ]
+    edge_path = tmp_path / "hard_soft_edges.jsonl"
+    write_dependency_edges(
+        edge_path,
+        [
+            DependencyEdge(
+                "repo:docs/model.md",
+                "repo:examples/model_example.py",
+                "soft_rule_dependency",
+                0.6,
+                {
+                    "labels": ["soft_rule_dependency"],
+                    "soft_weight": 0.6,
+                    "soft_features": [{"shared_symbol_score": 1.0}],
+                },
+            ),
+            DependencyEdge(
+                "repo:src/model.py",
+                "repo:examples/model_example.py",
+                "import_relation+same_repo",
+                1.1,
+                {"labels": ["import_relation", "same_repo"]},
+            ),
+        ],
+    )
+
+    soft_only = build_packer(
+        PackingConfig(
+            method="dependency_aware_soft_rule_only",
+            max_tokens=512,
+            dependency_edges_path=str(edge_path),
+        )
+    ).pack(docs)
+    hard_soft = build_packer(
+        PackingConfig(
+            method="dependency_aware_hard_gate_soft_fill",
+            max_tokens=512,
+            dependency_edges_path=str(edge_path),
+        )
+    ).pack(docs)
+
+    assert {"repo:docs/model.md", "repo:examples/model_example.py"}.issubset(
+        set(soft_only[0].docids)
+    )
+    assert {"repo:src/model.py", "repo:examples/model_example.py"}.issubset(
+        set(hard_soft[0].docids)
+    )
+
+
+def test_hard_plus_soft_order_ablations_keep_same_doc_sets(tmp_path) -> None:
+    docs = [
+        Document("repo:a.py", "def a(): return 1", {"repo": "repo", "path": "a.py"}),
+        Document("repo:b.py", "def b(): return a()", {"repo": "repo", "path": "b.py"}),
+        Document("repo:c.md", "b function guide", {"repo": "repo", "path": "c.md"}),
+    ]
+    edge_path = tmp_path / "hard_soft_edges.jsonl"
+    write_dependency_edges(
+        edge_path,
+        [
+            DependencyEdge(
+                "repo:a.py",
+                "repo:b.py",
+                "import_relation",
+                1.0,
+                {"labels": ["import_relation"]},
+            ),
+            DependencyEdge(
+                "repo:b.py",
+                "repo:c.md",
+                "soft_rule_dependency",
+                0.5,
+                {"labels": ["soft_rule_dependency"], "soft_weight": 0.5},
+            ),
+        ],
+    )
+
+    base = build_packer(
+        PackingConfig(
+            method="dependency_aware_hard_gate_soft_fill",
+            max_tokens=512,
+            dependency_edges_path=str(edge_path),
+        )
+    ).pack(docs)
+    random_order = build_packer(
+        PackingConfig(
+            method="dependency_aware_hard_plus_soft_same_docs_random_order",
+            max_tokens=512,
+            dependency_edges_path=str(edge_path),
+        )
+    ).pack(docs)
+    reverse_order = build_packer(
+        PackingConfig(
+            method="dependency_aware_hard_plus_soft_same_docs_reverse_order",
             max_tokens=512,
             dependency_edges_path=str(edge_path),
         )

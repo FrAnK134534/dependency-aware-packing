@@ -1,5 +1,5 @@
-from dapacking.documents import Document
-from dapacking.edges import build_dependency_edges
+from dapacking.data.documents import Document
+from dapacking.graph.edges import build_dependency_edges
 
 
 def test_build_dependency_edges_skips_same_repo_only_by_default() -> None:

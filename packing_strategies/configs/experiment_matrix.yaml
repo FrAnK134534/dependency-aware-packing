@@ -1,0 +1,123 @@
+project: dependency-aware-packing
+goal: compare packing strategies under fixed long-context adaptation budgets
+
+datasets:
+  pilot: data_pipeline/examples/code_docs.jsonl
+  train: data_pipeline/processed/train_docs.jsonl
+  validation: data_pipeline/processed/validation_docs.jsonl
+  test: data_pipeline/processed/test_docs.jsonl
+  frozen_dataset_config: data_pipeline/configs/datasets/frozen_datasets.yaml
+
+packing_methods:
+  - random
+  - length_aware
+  - same_repo
+  - bm25
+  - semantic
+  - datasculpt_lite
+  - datasculpt_original
+  - dependency_aware_full_graph
+  - dependency_aware_hard_then_token_fit
+  - dependency_aware_hard_then_weak_then_token_fit
+  - dependency_aware_high_precision_hard_only
+  - dependency_aware_high_precision_same_docs_random_order
+  - dependency_aware_high_precision_same_docs_reverse_order
+  - dependency_aware_hard_only
+  - dependency_aware_soft_rule_only
+  - dependency_aware_hard_plus_soft_rule
+  - dependency_aware_hard_gate_soft_fill
+  - dependency_aware_hard_plus_soft_same_docs_random_order
+  - dependency_aware_hard_plus_soft_same_docs_reverse_order
+
+relation_configs:
+  main_high_precision: dependency_graph/configs/relations/main_high_precision.yaml
+  soft_rule_default: dependency_graph/configs/relations/soft_rule_default.yaml
+
+mixed_datasets:
+  repo_tech_web_v1:
+    repo_documents: data_pipeline/processed/repo_main_v1/documents.jsonl
+    external_manifest: data_pipeline/configs/datasets/tech_web_seed_manifest.tsv
+    external_documents: data_pipeline/processed/mixed_repo_tech_web_v1/external_documents.jsonl
+    mixed_documents: data_pipeline/processed/mixed_repo_tech_web_v1/documents.jsonl
+    hard_edges: data_pipeline/processed/mixed_repo_tech_web_v1/hard_edges.jsonl
+    soft_edges: data_pipeline/processed/mixed_repo_tech_web_v1/soft_edges.jsonl
+    hard_soft_edges: data_pipeline/processed/mixed_repo_tech_web_v1/hard_soft_edges.jsonl
+
+external_baselines:
+  datasculpt_original:
+    repo_url: https://github.com/8023looker/DataSculpt.git
+    local_root: baseline_methods/DataSculpt
+    runner: baseline_methods/scripts/run_datasculpt_original.sh
+    role: formal_semantic_packing_baseline
+    notes: >
+      Use this as the main DataSculpt comparison in server or freeze runs.
+      datasculpt_lite remains a lightweight local smoke baseline, not the
+      strongest formal DataSculpt comparison.
+
+comparison_sets:
+  local_smoke:
+    - same_repo
+    - bm25
+    - datasculpt_lite
+    - dependency_aware_high_precision_hard_only
+  formal_packing:
+    - same_repo
+    - bm25
+    - semantic
+    - datasculpt_original
+    - dependency_aware_high_precision_hard_only
+    - dependency_aware_hard_gate_soft_fill
+    - dependency_aware_hard_plus_soft_same_docs_random_order
+    - dependency_aware_hard_plus_soft_same_docs_reverse_order
+
+main_setting:
+  model_size: 7B
+  context_length: 8192
+  training_method: lora_or_qlora
+  token_budget: 100M
+  hardware: single_node_8gpu_nvlink
+
+extensions:
+  - model_size: 7B
+    context_length: 16384
+  - model_size: 13B
+    context_length: 8192
+
+must_control:
+  - base_model
+  - tokenizer
+  - context_length
+  - token_budget
+  - optimizer
+  - learning_rate
+  - lora_or_qlora_config
+  - effective_batch_size
+  - validation_set
+  - evaluation_protocol
+
+primary_metrics:
+  packing:
+    - token_utilization
+    - token_truncation_rate
+    - avg_docs_per_window
+    - order_dependency
+    - weighted_edge_coverage
+    - semantic_similarity
+    - redundant_pair_rate
+    - weighted_strong_edge_coverage
+    - weighted_weak_edge_coverage
+  anti_bias_controls:
+    - same_group_non_edge_context_gain
+    - random_cross_group_context_gain
+    - matched_utilization
+  training:
+    - validation_loss
+    - long_context_validation_loss
+    - context_gain
+  evaluation:
+    - repobench_recall_at_k
+    - repobench_mrr_at_k
+    - cross_file_exact_match
+    - cross_file_edit_similarity
+    - passkey_accuracy
+    - needle_accuracy

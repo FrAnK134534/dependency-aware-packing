@@ -1,0 +1,16 @@
+name: main_high_precision
+description: >
+  Main thesis setting for high-precision dependency-aware packing. Only
+  relations with explicit dependency evidence are allowed into the primary
+  dependency score. Noisy README/docs/example relations are retained by the
+  codebase for appendix/full-graph analysis but excluded here.
+
+allowed_relations:
+  - import_relation
+  - test_source_relation
+  - hyperlink_relation
+
+noisy_relations:
+  - readme_code_relation
+  - docs_code_relation
+  - example_code_relation

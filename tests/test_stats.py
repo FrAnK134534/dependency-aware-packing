@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from dapacking.stats import summarize_packed_file
+from dapacking.metrics.stats import summarize_packed_file
 
 
 def test_summarize_packed_file(tmp_path: Path) -> None:
@@ -88,3 +88,33 @@ def test_summarize_packed_file_splits_strong_and_weak_edges(tmp_path: Path) -> N
     assert summary.weighted_weak_edge_coverage == 1.0
     assert summary.avg_strong_order_dependency == 0.35
     assert summary.avg_weak_order_dependency == 0.175
+
+
+def test_summarize_packed_file_reports_hard_and_soft_edges(tmp_path: Path) -> None:
+    packed = tmp_path / "packed.jsonl"
+    edges = tmp_path / "edges.jsonl"
+    packed.write_text(
+        '{"method": "demo", "docids": ["r:a.py", "r:b.py", "r:c.md"], "stats": {"tokens": 10, "num_docs": 3, "dependency_score": 0.5, "token_utilization": 0.25, "truncation_rate": 0.0}}\n',
+        encoding="utf-8",
+    )
+    edges.write_text(
+        "\n".join(
+            [
+                '{"source_docid": "r:a.py", "target_docid": "r:b.py", "relation": "import_relation", "weight": 1.0, "metadata": {"labels": ["import_relation"]}}',
+                '{"source_docid": "r:b.py", "target_docid": "r:c.md", "relation": "soft_rule_dependency", "weight": 0.5, "metadata": {"labels": ["soft_rule_dependency"], "soft_weight": 0.5}}',
+                '{"source_docid": "r:c.md", "target_docid": "r:a.py", "relation": "same_repo", "weight": 0.1, "metadata": {"labels": ["same_repo"]}}',
+            ]
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+
+    summary = summarize_packed_file(packed, edges)
+
+    assert summary.hard_edge_coverage == 1.0
+    assert summary.soft_edge_coverage == 1.0
+    assert summary.weak_edge_coverage == 1.0
+    assert summary.weighted_hard_edge_coverage == 1.0
+    assert summary.weighted_soft_edge_coverage == 1.0
+    assert summary.avg_hard_order_dependency == 0.5
+    assert summary.avg_soft_order_dependency == 0.25

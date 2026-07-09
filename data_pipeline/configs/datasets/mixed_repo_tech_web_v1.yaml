@@ -1,0 +1,41 @@
+dataset_name: mixed_repo_tech_web_v1
+description: >
+  Mixed generalization dataset that combines repo-main documents with
+  manifest-driven technical documents, web pages, local Markdown/HTML/PDF, and
+  plain text sections.
+
+repo_documents: data_pipeline/processed/repo_main_v1/documents.jsonl
+external_manifest: data_pipeline/configs/datasets/tech_web_seed_manifest.tsv
+external_documents: data_pipeline/processed/mixed_repo_tech_web_v1/external_documents.jsonl
+mixed_documents: data_pipeline/processed/mixed_repo_tech_web_v1/documents.jsonl
+
+edges:
+  hard: data_pipeline/processed/mixed_repo_tech_web_v1/hard_edges.jsonl
+  soft: data_pipeline/processed/mixed_repo_tech_web_v1/soft_edges.jsonl
+  hard_soft: data_pipeline/processed/mixed_repo_tech_web_v1/hard_soft_edges.jsonl
+
+packing:
+  output_dir: artifacts/local/outputs/mixed_repo_tech_web_v1
+  max_tokens: 8192
+  tokenizer: simple
+  methods:
+    - same_repo
+    - bm25
+    - semantic
+    - datasculpt_lite
+    - dependency_aware_high_precision_hard_only
+    - dependency_aware_soft_rule_only
+    - dependency_aware_hard_plus_soft_rule
+    - dependency_aware_hard_gate_soft_fill
+    - dependency_aware_hard_plus_soft_same_docs_random_order
+    - dependency_aware_hard_plus_soft_same_docs_reverse_order
+
+collector_policy:
+  supported_source_kinds:
+    - local_markdown
+    - local_html
+    - local_pdf
+    - local_text
+    - url_html
+  url_policy: explicit_manifest_only
+  split_policy: split_by_repo_or_collection

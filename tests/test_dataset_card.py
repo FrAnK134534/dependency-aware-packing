@@ -1,6 +1,6 @@
-from dapacking.dataset_card import render_dataset_card
-from dapacking.documents import Document
-from dapacking.edges import DependencyEdge
+from dapacking.data.dataset_card import render_dataset_card
+from dapacking.data.documents import Document
+from dapacking.graph.edges import DependencyEdge
 
 
 def test_render_dataset_card_includes_sources_edges_and_leakage_policy() -> None:

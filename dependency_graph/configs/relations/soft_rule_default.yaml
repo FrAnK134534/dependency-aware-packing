@@ -1,0 +1,20 @@
+# Rule-based soft dependency construction.
+#
+# The first soft-dependency version is intentionally lightweight: it does not
+# call a base model and does not use loss(B alone)-loss(A+B) during graph
+# construction. Each score component remains explainable in edge metadata.
+
+bm25_weight: 0.22
+tfidf_weight: 0.20
+shared_symbol_weight: 0.22
+path_module_weight: 0.14
+role_transition_weight: 0.10
+proximity_weight: 0.12
+redundancy_weight: 0.18
+
+min_soft_score: 0.18
+top_k_per_target: 8
+candidate_pool_size: 120
+candidate_scan_limit: 320
+same_group_only: true
+require_positive_channels: 2

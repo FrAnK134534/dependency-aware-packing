@@ -1,97 +1,97 @@
 # Dependency-Aware Packing for Long-Context Adaptation
 
-This project is a research scaffold for studying dependency-aware data packing
-in long-context adaptation.
+本项目研究一个核心问题：
 
-The main question is:
+> 在固定模型、固定 tokenizer、固定 context length、固定训练 token budget 的条件下，只改变长上下文训练样本的 packing 策略，模型是否能更好地学习跨文档依赖？
 
-> Under a fixed model, context length, and training token budget, can better
-> packing strategies help a language model learn to use long-context
-> dependencies more effectively?
+当前主线是 **Hard-Soft / Graph-Guided Dependency-Aware Packing**：
 
-The first paper-quality target scenario is multi-source code repository
-context. Instead of packing documents only by length, same-repository
-membership, lexical retrieval, or semantic similarity, the project builds
-long-context training samples that preserve learnable dependencies:
-README-to-code, docs-to-implementation, config-to-script, source-to-test,
-issue-to-file, commit-to-file, and API-doc-to-usage relations.
+```text
+hard dependency = 高精度显式结构依赖
+soft dependency = 规则生成的弱依赖候选
+token-fit       = 保证窗口利用率
+order-aware     = 让依赖源尽量出现在依赖目标前面
+```
 
-## Research Scope
-
-Working thesis title:
-
-> Dependency-Aware Data Packing for Efficient Long-Context Adaptation
-
-The current version focuses on:
-
-- multi-source code repository context;
-- 8K main experiments, with 16K or 13B extensions when stable;
-- dependency-aware packing scores;
-- packing statistics before expensive model training;
-- controlled 8-GPU NVLink training comparisons.
+8 卡 NVLink 服务器是实验条件，不是论文贡献。论文贡献是如何构造更有学习价值的长上下文训练窗口。
 
 ## Project Layout
 
-For a more detailed responsibility map, see [PROJECT_STRUCTURE.md](PROJECT_STRUCTURE.md).
+项目已经按研究模块重组。现在从文件夹名字就能看出流程：
 
 ```text
-AGENTS.md                    Agent and experiment-runner project guide
-PROJECT_STRUCTURE.md         Directory responsibilities and ownership boundaries
-configs/                     Experiment and packing configs
-  datasets/                  Repo lists and external manifests
-  packing/                   Packing configs
-  relations/                 Dependency relation allowlists and reliability
-  training/                  7B/8K LoRA and QLoRA templates
-  evaluation/                Evaluation suite templates
-data/
-  raw/                       Raw datasets, ignored by git
-  processed/                 Generated jsonl files, ignored by git
-  examples/                  Tiny example data for smoke tests
-docs/
-  00_overview/               Project report, thesis scope, evaluation dossier
-  01_design/                 Macro experiment design
-  02_metrics/                Metric definitions
-  03_server/                 8-GPU NVLink deployment plan
-  05_training/               Training controls and checklists
-  archive/                   Older plans kept for reference
-experiments/                 Run manifests, logs, and notebooks
-outputs/                     Generated outputs, ignored by git
-scripts/                     CLI entry points
-  data/                      Corpus, edge, split, and review builders
-  evaluation/                Context-gain validation builders/scorers
-  server/                    Server launch scripts
-  training/                  QLoRA training entry point
-src/dapacking/               Python package
-tests/                       Basic tests
+project_docs/          项目总设计、创新点、代码讲解、全流程输入输出说明
+data_pipeline/         原始数据、外部数据、Document JSONL 构建
+dependency_graph/      hard/soft dependency 构建、过滤、合并
+packing_strategies/    packing 方法、实验矩阵、summary 指标
+baseline_methods/      DataSculpt 等外部 baseline
+training_server/       8 卡服务器训练、handoff、训练配置
+evaluation/            context gain、fairness、训练后评测
+paper/                 论文草稿、图、表
+implementation/        Python package 源码，包名仍为 dapacking
+tests/                 单元测试和回归测试
+artifacts/             本地/服务器生成物与日志，默认不进 Git
+archive/               旧文档归档，不作为当前入口
 ```
 
-Start reading from [docs/README.md](docs/README.md) or
-[PROJECT_STRUCTURE.md](PROJECT_STRUCTURE.md).
+旧的 scripts、configs、data、pre_server、post_server、third_party 入口已废弃并迁移，不保留 wrapper。
 
-## Data Format
+## Reading Guide
 
-Input documents are JSONL records:
+给导师或自己复习，建议按这个顺序：
 
-```json
-{"docid": "repo_a:README.md", "content": "...", "metadata": {"repo": "repo_a", "path": "README.md", "language": "markdown"}}
+```text
+README.md
+  -> 项目概要和新结构。
+
+project_docs/innovation_plan.md
+  -> 如何把代码仓库图结构上下文选择转化为 training-time packing 创新点。
+
+project_docs/experiment_design.md
+  -> 完整方法设计和实验设计。
+
+project_docs/code_implementation_guide.md
+  -> 面向导师追问的代码实现讲解。
+
+project_docs/pipeline_io_guide.md
+  -> 从原始数据到 packed token window 的输入输出流程。
+
+training_server/server_ready_handoff.md
+  -> 上 8 卡服务器前的正式交付入口。
+
+paper/draft_v1.md
+  -> 不含服务器结果的论文初稿。
 ```
 
-Packed samples are JSONL records:
+## End-to-End Flow
 
-```json
-{
-  "sample_id": "dependency_aware_000001",
-  "method": "dependency_aware",
-  "docids": ["repo_a:README.md", "repo_a:src/model.py"],
-  "content": "...",
-  "stats": {
-    "tokens": 4096,
-    "num_docs": 2,
-    "dependency_score": 0.8,
-    "token_utilization": 1.0,
-    "truncation_rate": 0.0
-  }
-}
+完整实验流程现在对应这些模块：
+
+```text
+data_pipeline/
+  repo manifest / external manifest
+  -> raw repos or external files
+  -> Document JSONL
+
+dependency_graph/
+  Document JSONL
+  -> hard dependency edges
+  -> soft dependency edges
+  -> hard_soft_edges.jsonl
+
+packing_strategies/
+  documents + edges
+  -> random / same_repo / BM25 / semantic / DataSculpt / dependency-aware windows
+  -> packed JSONL + summary.csv
+
+training_server/
+  packed train/validation JSONL
+  -> fixed QLoRA/LoRA training
+  -> model adapter/checkpoints
+
+evaluation/
+  trained model + dependency validation/control records
+  -> context gain, validation loss, fairness, downstream evaluation
 ```
 
 ## Quick Start
@@ -102,205 +102,110 @@ Install dependencies:
 python -m pip install -e ".[dev]"
 ```
 
-Run a smoke packing job:
+Run tests:
 
 ```bash
-python scripts/run_packing.py \
-  --input data/examples/code_docs.jsonl \
-  --output outputs/example_dependency_aware.jsonl \
-  --method dependency_aware \
-  --max-tokens 512
+PYTHONPATH=implementation/src python -m pytest -q
 ```
 
-Compare methods:
+Build hard/soft edges on the tiny example:
 
 ```bash
-python scripts/run_packing.py --input data/examples/code_docs.jsonl --output outputs/random.jsonl --method random --max-tokens 512
-python scripts/run_packing.py --input data/examples/code_docs.jsonl --output outputs/length_aware.jsonl --method length_aware --max-tokens 512
-python scripts/run_packing.py --input data/examples/code_docs.jsonl --output outputs/same_repo.jsonl --method same_repo --max-tokens 512
-python scripts/run_packing.py --input data/examples/code_docs.jsonl --output outputs/bm25.jsonl --method bm25 --max-tokens 512
-python scripts/run_packing.py --input data/examples/code_docs.jsonl --output outputs/dependency.jsonl --method dependency_aware --max-tokens 512
+python dependency_graph/scripts/build_dependency_edges.py \
+  --input data_pipeline/examples/code_docs.jsonl \
+  --output artifacts/local/outputs/example_hard_edges.jsonl
+
+python dependency_graph/scripts/build_soft_dependency_edges.py \
+  --documents data_pipeline/examples/code_docs.jsonl \
+  --output artifacts/local/outputs/example_soft_edges.jsonl
+
+python dependency_graph/scripts/merge_dependency_edges.py \
+  --hard-edges artifacts/local/outputs/example_hard_edges.jsonl \
+  --soft-edges artifacts/local/outputs/example_soft_edges.jsonl \
+  --output artifacts/local/outputs/example_hard_soft_edges.jsonl
 ```
 
-Summarize generated packing files:
+Run a tiny packing matrix:
 
 ```bash
-python scripts/summarize_packing.py \
-  outputs/random.jsonl \
-  outputs/length_aware.jsonl \
-  outputs/same_repo.jsonl \
-  outputs/bm25.jsonl \
-  outputs/dependency.jsonl \
-  --output outputs/packing_summary.csv
-```
-
-Build a local repository corpus:
-
-```bash
-python scripts/data/clone_repo_manifest.py \
-  --input configs/datasets/python50_repos.tsv \
-  --repo-dir data/raw/repos \
-  --output-manifest data/raw/python50_repos_local_manifest.txt
-
-python scripts/data/build_repo_corpus.py \
-  --manifest data/raw/python50_repos_local_manifest.txt \
-  --output data/processed/documents.jsonl
-
-python scripts/data/build_dependency_edges.py \
-  --input data/processed/documents.jsonl \
-  --output data/processed/dependency_edges.jsonl
-
-python scripts/data/split_by_repo.py \
-  --documents data/processed/documents.jsonl \
-  --edges data/processed/dependency_edges.jsonl \
-  --output-dir data/processed/splits
-```
-
-Generate a packing matrix for one split:
-
-```bash
-python scripts/run_packing_matrix.py \
-  --input data/processed/splits/train_docs.jsonl \
-  --output-dir data/processed/packed/train_8192 \
-  --max-tokens 8192 \
+python packing_strategies/scripts/run_packing_matrix.py \
+  --input data_pipeline/examples/code_docs.jsonl \
+  --edges artifacts/local/outputs/example_hard_soft_edges.jsonl \
+  --output-dir artifacts/local/outputs/example_packed \
+  --methods same_repo,bm25,semantic,datasculpt_lite,dependency_aware_hard_gate_soft_fill \
+  --max-tokens 512 \
   --tokenizer simple \
-  --edges data/processed/splits/train_edges.jsonl \
-  --summary data/processed/packed/train_8192/summary.csv
+  --summary artifacts/local/outputs/example_packed/summary.csv
 ```
 
-Or run the full 50-repository packing-only pipeline:
+Run a server smoke training command after data is prepared:
 
 ```bash
-bash scripts/server/run_packing_only_experiment.sh \
-  configs/datasets/python50_repos.tsv \
-  data/processed/python50 \
-  8192 \
-  simple
+MODEL=Qwen/Qwen2.5-Coder-7B \
+TRAIN_FILE=data_pipeline/processed/repo_main_v1/packed/train_8192_hard_soft/dependency_aware_hard_gate_soft_fill_8192.jsonl \
+VALIDATION_FILE=data_pipeline/processed/repo_main_v1/packed/validation_8192_hard_soft/dependency_aware_hard_gate_soft_fill_8192.jsonl \
+OUTPUT_DIR=artifacts/server/outputs/training/qwen7b_8k_hard_gate_soft_fill_smoke \
+MAX_TRAIN_SAMPLES=200 \
+MAX_VALIDATION_SAMPLES=50 \
+NPROC_PER_NODE=8 \
+bash training_server/scripts/run_7b_8k_qlora.sh
 ```
 
-For large repository sets, `run_packing_only_experiment.sh` defaults to
-`MAX_DOCS_PER_REPO=300` so a single large repository does not dominate the
-pilot. Override it explicitly if needed:
+## Module Responsibilities
 
-```bash
-MAX_DOCS_PER_REPO=500 bash scripts/server/run_packing_only_experiment.sh
+### `project_docs/`
+
+放当前有效设计文档。这里回答“项目为什么这么做、创新点是什么、代码怎么实现、全流程输入输出是什么”。
+
+### `data_pipeline/`
+
+负责把 repo、网页、技术文档、PDF、Markdown、HTML、普通文本转成统一的 `Document JSONL`。大数据和生成数据放在 `data_pipeline/raw/` 和 `data_pipeline/processed/`，默认不进 Git。
+
+### `dependency_graph/`
+
+负责构建 typed hard dependency、rule-based soft dependency，并合并成可供 packing 使用的 `hard_soft_edges.jsonl`。
+
+### `packing_strategies/`
+
+负责把 documents 和 dependency edges 变成长上下文训练窗口。这里包含 random、same_repo、BM25、semantic、DataSculpt-lite、hard-only、hard-gate-soft-fill、order ablation 等方法。
+
+### `baseline_methods/`
+
+放外部 baseline 适配器。当前主要是 DataSculpt，默认使用 local backend，也保留 upstream DataSculpt 路径。
+
+### `training_server/`
+
+放 8 卡服务器相关内容：训练脚本、LoRA/QLoRA 配置、server handoff、训练控制清单和部署说明。
+
+### `evaluation/`
+
+放训练前后评测：packing fairness、cap sensitivity、dependency-sensitive validation、context gain controls 和训练后评分脚本。
+
+### `implementation/`
+
+放核心 Python 包源码。包名保持 `dapacking`，只移动源码根路径，不改变 import API。
+
+## Current Status
+
+已实现：
+
+```text
+repo corpus construction
+external Markdown / HTML / PDF / text / URL corpus construction
+hard dependency graph construction
+rule-based soft dependency graph construction
+hard + soft graph merge
+random / length-aware / same-repo / BM25 / semantic / DataSculpt baselines
+explicitly named dependency-aware packers
+order ablations
+packing metrics
+context-gain validation entry
+QLoRA server training entry
 ```
 
-Generate both train and validation packed splits before smoke training:
+尚未完成：
 
-```bash
-PACK_SPLITS="train validation" MAX_DOCS_PER_REPO=300 \
-bash scripts/server/run_packing_only_experiment.sh \
-  configs/datasets/python50_repos.tsv \
-  data/processed/python50_qwen \
-  8192 \
-  Qwen/Qwen2.5-Coder-7B \
-  random,bm25,datasculpt_lite,dependency_aware_v2_strong_first
+```text
+8-GPU formal training results
+最终 downstream benchmark 对比
 ```
-
-For the current high-precision main setting, regenerate filtered edges and
-target-tokenizer packing with:
-
-```bash
-PACK_SPLITS="train validation" \
-bash scripts/server/run_high_precision_freeze.sh \
-  data/processed/repo_main_v1 \
-  8192 \
-  Qwen/Qwen2.5-Coder-7B
-```
-
-Sample dependency edges for manual review:
-
-```bash
-python scripts/data/sample_dependency_edges.py \
-  --documents data/processed/python50_qwen/splits/train_docs.jsonl \
-  --edges data/processed/python50_qwen/splits/train_edges.jsonl \
-  --output data/processed/python50_qwen/review/train_edge_review.csv \
-  --sample-size 100
-```
-
-Build dependency-sensitive validation examples:
-
-```bash
-python scripts/evaluation/build_dependency_validation.py \
-  --documents data/processed/python50_qwen/splits/validation_docs.jsonl \
-  --edges data/processed/python50_qwen/splits/validation_edges.jsonl \
-  --output data/processed/python50_qwen/eval/dependency_validation.jsonl \
-  --tokenizer Qwen/Qwen2.5-Coder-7B
-```
-
-Score context gain after training:
-
-```bash
-python scripts/evaluation/score_dependency_validation.py \
-  --model Qwen/Qwen2.5-Coder-7B \
-  --adapter outputs/training/qwen7b_depaware_smoke/final_adapter \
-  --input data/processed/python50_qwen/eval/dependency_validation.jsonl \
-  --output outputs/evaluation/qwen7b_depaware_context_gain.jsonl \
-  --bf16
-```
-
-Run cap sensitivity before committing to a server-scale cap:
-
-```bash
-CAP_VALUES="100 300 500" bash scripts/server/run_cap_sensitivity.sh
-```
-
-## Current Baselines
-
-- `random`: randomly shuffles documents and fills context windows.
-- `length_aware`: first-fit decreasing by token length.
-- `same_repo`: packs documents from the same repository.
-- `bm25`: uses lexical retrieval from an anchor document to fill each window.
-- `semantic`: uses a dependency-free TF-IDF cosine index as an early semantic
-  similarity baseline.
-- `datasculpt_lite`: uses TF-IDF similarity plus lightweight token-fit,
-  repository-integrity, and redundancy-penalty terms.
-- `dependency_aware`: greedily maximizes structural dependency edges while
-  controlling token utilization and truncation.
-- `dependency_aware_v2_token_fit`: first packs dependency-linked documents,
-  then fills remaining context budget with same-repo, low-redundancy documents.
-- `dependency_aware_v2_strong_first`: first packs explicit structural edges,
-  then weak same-directory edges, then token-fit fillers.
-- `dependency_aware_high_precision_only`: main thesis setting that uses only
-  high-precision, auditable relation labels from
-  `configs/relations/main_high_precision.yaml`, then fills unused budget with
-  same-repo/collection token-fit candidates.
-- `dependency_aware_high_precision_random_order`: uses the same selected
-  document sets as high-precision packing, but shuffles order inside each
-  window.
-- `dependency_aware_high_precision_reverse_order`: uses the same selected
-  document sets as high-precision packing, but reverses order inside each
-  window.
-- `dependency_aware_no_same_directory`: ablation that removes directory
-  co-location as a dependency signal.
-- `dependency_aware_no_same_repo`: ablation that removes repository membership
-  as a dependency-score bonus.
-- `dependency_aware_strong_edges_only`: ablation that uses only explicit
-  relations such as imports, source-test, docs-code, config-script, README-code,
-  and example-code links.
-
-For training-grade packing, pass the target model tokenizer:
-
-```bash
-python scripts/run_packing_matrix.py \
-  --input data/processed/splits/train_docs.jsonl \
-  --output-dir data/processed/packed/train_8192_qwen_tokens \
-  --max-tokens 8192 \
-  --tokenizer Qwen/Qwen2.5-Coder-7B \
-  --edges data/processed/splits/train_edges.jsonl \
-  --summary data/processed/packed/train_8192_qwen_tokens/summary.csv
-```
-
-Use `--tokenizer-local-files-only` on servers where the tokenizer has already
-been cached or downloaded manually.
-
-## Research Milestones
-
-1. Build a stable packing pipeline and statistics dashboard.
-2. Add structure-reranking variants on top of BM25 and semantic retrieval.
-3. Build multi-source repository data preprocessing.
-4. Run packing-only quality analysis.
-5. Run 7B + 8K LoRA/QLoRA experiments on the 8-GPU NVLink server.
-6. Evaluate with RepoBench, cross-file completion, context gain, passkey,
-   needle, and selected LongBench-style tasks.

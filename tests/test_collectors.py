@@ -1,5 +1,5 @@
-from dapacking.collectors import ExternalCorpusConfig, build_external_documents
-from dapacking.edges import build_dependency_edges
+from dapacking.data.collectors import ExternalCorpusConfig, build_external_documents
+from dapacking.graph.edges import build_dependency_edges
 
 
 def test_external_collectors_build_section_documents(tmp_path) -> None:

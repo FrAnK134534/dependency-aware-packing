@@ -1,0 +1,32 @@
+input_path: data_pipeline/examples/code_docs.jsonl
+output_path: artifacts/local/outputs/example_dependency_aware_full_graph.jsonl
+method: dependency_aware_full_graph
+max_tokens: 512
+seed: 42
+min_dependency_score: 0.11
+min_similarity_score: 0.01
+candidate_pool_size: 80
+redundancy_threshold: 0.72
+tokenizer_name: simple
+tokenizer_local_files_only: false
+tokenizer_trust_remote_code: false
+
+dependency_weights:
+  import_relation: 1.0
+  test_source_relation: 0.9
+  api_doc_usage_relation: 0.8
+  citation_relation: 0.85
+  hyperlink_relation: 0.75
+  readme_code_relation: 0.6
+  docs_code_relation: 0.6
+  config_script_relation: 0.5
+  example_code_relation: 0.5
+  definition_usage_relation: 0.65
+  equation_or_figure_reference_relation: 0.55
+  same_directory: 0.25
+  same_document: 0.2
+  section_neighbor: 0.12
+  same_repo: 0.1
+  same_collection: 0.1
+  same_domain: 0.08
+  soft_rule_dependency: 0.45

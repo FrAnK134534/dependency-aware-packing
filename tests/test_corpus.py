@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from dapacking.corpus import build_documents_from_repos, classify_source_type
+from dapacking.data.corpus import build_documents_from_repos, classify_source_type
 
 
 def test_classify_source_type() -> None:
@@ -36,7 +36,7 @@ def test_build_documents_can_limit_documents_per_repo(tmp_path: Path) -> None:
     (repo / "src").mkdir()
     (repo / "src" / "model.py").write_text("class Model: pass", encoding="utf-8")
 
-    from dapacking.corpus import CorpusBuildConfig
+    from dapacking.data.corpus import CorpusBuildConfig
 
     documents = build_documents_from_repos([repo], CorpusBuildConfig(max_docs_per_repo=2))
 

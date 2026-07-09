@@ -1,0 +1,7 @@
+ray
+numpy
+tqdm
+ujson
+faiss-cpu
+FlagEmbedding
+serverless

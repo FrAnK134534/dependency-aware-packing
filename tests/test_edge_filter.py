@@ -1,6 +1,6 @@
-from dapacking.edge_filter import filter_dependency_edges, relation_counts
-from dapacking.edges import DependencyEdge
-from dapacking.relation_config import RelationConfig
+from dapacking.graph.edge_filter import filter_dependency_edges, relation_counts
+from dapacking.graph.edges import DependencyEdge
+from dapacking.graph.relation_config import RelationConfig
 
 
 def test_filter_dependency_edges_keeps_allowed_labels_and_reweights() -> None:
@@ -11,16 +11,13 @@ def test_filter_dependency_edges_keeps_allowed_labels_and_reweights() -> None:
         weight=1.75,
         metadata={"labels": ["import_relation", "same_repo", "readme_code_relation"]},
     )
-    config = RelationConfig(
-        allowed_relations=("import_relation",),
-        relation_reliability={"import_relation": 0.5},
-    )
+    config = RelationConfig(allowed_relations=("import_relation",))
 
     filtered = filter_dependency_edges([edge], config)
 
     assert len(filtered) == 1
     assert filtered[0].relation == "import_relation"
-    assert filtered[0].weight == 0.5
+    assert filtered[0].weight == 1.0
     assert filtered[0].metadata["original_relation"] == edge.relation
     assert filtered[0].metadata["original_weight"] == edge.weight
     assert filtered[0].metadata["original_labels"] == [
