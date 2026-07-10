@@ -1,115 +1,102 @@
-# Dependency-Aware Packing for Long-Context Adaptation
+# Dependency-Aware Packing
 
-本项目研究一个核心问题：
+Dependency-Aware Packing is a research framework for constructing long-context
+language-model training samples from repositories and multi-document corpora.
+It represents cross-document relationships as a typed directed graph, then
+packs graph-related documents into fixed-length causal-LM windows.
 
-> 在固定模型、固定 tokenizer、固定 context length、固定训练 token budget 的条件下，只改变长上下文训练样本的 packing 策略，模型是否能更好地学习跨文档依赖？
+The framework supports repository source code, tests, configuration files,
+documentation, examples, Markdown, HTML, PDF, plain text, and manifest-listed
+web pages.
 
-当前主线是 **Typed Graph-Gated Dependency Subgraph Packing**：
+## Method Overview
 
-```text
-typed hard graph       = 高精度、有类型、有方向的显式结构依赖
-structure-gated soft   = 必须命中结构证据的弱依赖候选
-selective subgraph     = 从 dependency graph 中选出窗口子图
-redundancy-aware fit   = 保证窗口利用率，同时避免重复堆叠
-order-aware linearize  = 让依赖源尽量出现在依赖目标前面
-```
-
-8 卡 NVLink 服务器是实验条件，不是论文贡献。论文贡献是如何构造更有学习价值的长上下文训练窗口。
-
-## Project Layout
-
-项目已经按研究模块重组。现在从文件夹名字就能看出流程：
+The main method family is **Typed Graph-Gated Dependency Subgraph Packing**.
 
 ```text
-project_docs/          项目总设计、创新点、代码讲解、全流程输入输出说明
-data_pipeline/         原始数据、外部数据、Document JSONL 构建
-dependency_graph/      hard/soft dependency 构建、过滤、合并
-packing_strategies/    packing 方法、实验矩阵、summary 指标
-baseline_methods/      DataSculpt 等外部 baseline
-training_server/       8 卡服务器训练、handoff、训练配置
-evaluation/            context gain、fairness、训练后评测
-paper/                 论文草稿、图、表
-implementation/        Python package 源码，包名仍为 dapacking
-tests/                 单元测试和回归测试
-artifacts/             本地/服务器生成物与日志，默认不进 Git
-archive/               旧文档归档，不作为当前入口
+raw documents
+  -> typed hard dependency graph
+  -> structure-gated soft dependency graph
+  -> hard/soft graph merge
+  -> dependency-guided subgraph selection
+  -> redundancy-aware token fitting
+  -> order-aware packed windows
 ```
 
-旧的 scripts、configs、data、pre_server、post_server、third_party 入口已废弃并迁移，不保留 wrapper。
+The current primary strategy, `dependency_aware_hard_gate_soft_fill`, builds
+each window in three stages:
 
-## Reading Guide
+1. Select an anchor with useful outgoing dependencies.
+2. Add high-precision hard-dependency targets.
+3. Add structure-gated soft candidates and token-fit documents within the
+   remaining context budget.
 
-给导师或自己复习，建议按这个顺序：
+Documents are inserted in dependency direction whenever possible so that a
+causal language model sees supporting context before the dependent target.
+
+## Features
+
+- Unified `Document` representation for repositories and external documents.
+- Typed hard relations including import, test-source, config-script,
+  hyperlink, citation, API usage, and definition usage.
+- Rule-based soft dependencies combining lexical, symbolic, path, role, and
+  proximity evidence behind a configurable structure gate.
+- Explicit hard-only, soft-only, semantic-fill, redundancy, selectivity, and
+  ordering ablations.
+- Baselines for random, length-aware, same-repository, BM25, TF-IDF semantic,
+  DataSculpt-lite, and DataSculpt-original packing.
+- Construction metrics for utilization, truncation, redundancy, hard/soft edge
+  coverage, weighted coverage, and order-aware dependency.
+- Leakage-safe dataset splitting by repository or external collection.
+- LoRA/QLoRA training and dependency-sensitive evaluation entry points.
+
+## Repository Structure
 
 ```text
-README.md
-  -> 项目概要和新结构。
-
-project_docs/innovation_plan.md
-  -> 如何把代码仓库图结构上下文选择转化为 training-time packing 创新点。
-
-project_docs/experiment_design.md
-  -> 完整方法设计和实验设计。
-
-project_docs/pre_server_technical_details_guide.md
-  -> 第一人称代码实现报告，详细解释数据、构图、edge、packing 和指标。
-
-project_docs/pipeline_io_guide.md
-  -> 从原始数据到 packed token window 的输入输出流程。
-
-training_server/server_ready_handoff.md
-  -> 上 8 卡服务器前的正式交付入口。
-
-paper/draft_v1.md
-  -> 不含服务器结果的论文初稿。
+project_docs/          Method design, innovation analysis, implementation, and IO guides
+data_pipeline/         Repository and external-document dataset construction
+dependency_graph/      Hard/soft edge extraction, filtering, and merging
+packing_strategies/    Packing algorithms, experiment matrices, and summaries
+baseline_methods/      External baselines, including DataSculpt adapters
+training_server/       Training configuration, scripts, and server handoff
+evaluation/            Packing fairness, context gain, and post-training evaluation
+implementation/        Reusable Python package source (`dapacking`)
+tests/                 Unit and regression tests
+paper/                 Paper draft, figures, and tables
+artifacts/             Generated local/server outputs; excluded from Git
+archive/               Superseded design and workflow documents
 ```
 
-## End-to-End Flow
+## Installation
 
-完整实验流程现在对应这些模块：
-
-```text
-data_pipeline/
-  repo manifest / external manifest
-  -> raw repos or external files
-  -> Document JSONL
-
-dependency_graph/
-  Document JSONL
-  -> hard dependency edges
-  -> soft dependency edges
-  -> hard_soft_edges.jsonl
-
-packing_strategies/
-  documents + edges
-  -> random / same_repo / BM25 / semantic / DataSculpt / dependency-aware windows
-  -> packed JSONL + summary.csv
-
-training_server/
-  packed train/validation JSONL
-  -> fixed QLoRA/LoRA training
-  -> model adapter/checkpoints
-
-evaluation/
-  trained model + dependency validation/control records
-  -> context gain, validation loss, fairness, downstream evaluation
-```
-
-## Quick Start
-
-Install dependencies:
+The package requires Python 3.10 or later.
 
 ```bash
 python -m pip install -e ".[dev]"
 ```
 
-Run tests:
+Optional dependencies:
+
+```bash
+# Hugging Face tokenizers
+python -m pip install -e ".[tokenizer]"
+
+# HTML, PDF, text, and URL collectors
+python -m pip install -e ".[collectors]"
+
+# Complete local development environment
+python -m pip install -e ".[dev,tokenizer,collectors]"
+```
+
+## Quick Start
+
+Run the test suite:
 
 ```bash
 PYTHONPATH=implementation/src python -m pytest -q
 ```
 
-Build hard/soft edges on the tiny example:
+Build hard and soft dependency edges on the bundled example:
 
 ```bash
 python dependency_graph/scripts/build_dependency_edges.py \
@@ -126,7 +113,7 @@ python dependency_graph/scripts/merge_dependency_edges.py \
   --output artifacts/local/outputs/example_hard_soft_edges.jsonl
 ```
 
-Run a tiny packing matrix:
+Generate several 512-token packing variants:
 
 ```bash
 python packing_strategies/scripts/run_packing_matrix.py \
@@ -139,74 +126,99 @@ python packing_strategies/scripts/run_packing_matrix.py \
   --summary artifacts/local/outputs/example_packed/summary.csv
 ```
 
-Run a server smoke training command after data is prepared:
+The output directory contains one packed JSONL file per method and a shared
+`summary.csv`.
+
+## Dataset Pipelines
+
+The repository provides two v2 dataset configurations:
+
+```text
+repo_main_v2_large
+  Python repository corpus for the primary experiment.
+
+mixed_repo_tech_web_v2
+  Repository corpus augmented with technical documentation and web material.
+```
+
+Build them with:
 
 ```bash
-MODEL=Qwen/Qwen2.5-Coder-7B \
-TRAIN_FILE=data_pipeline/processed/repo_main_v1/packed/train_8192_hard_soft/dependency_aware_hard_gate_soft_fill_8192.jsonl \
-VALIDATION_FILE=data_pipeline/processed/repo_main_v1/packed/validation_8192_hard_soft/dependency_aware_hard_gate_soft_fill_8192.jsonl \
-OUTPUT_DIR=artifacts/server/outputs/training/qwen7b_8k_hard_gate_soft_fill_smoke \
-MAX_TRAIN_SAMPLES=200 \
-MAX_VALIDATION_SAMPLES=50 \
-NPROC_PER_NODE=8 \
-bash training_server/scripts/run_7b_8k_qlora.sh
+bash data_pipeline/scripts/build_repo_main_v2_large.sh
+bash data_pipeline/scripts/build_mixed_repo_tech_web_v2.sh
 ```
 
-## Module Responsibilities
+Generated datasets are written under `data_pipeline/processed/` and are not
+tracked by Git. Dataset manifests, validation scripts, and quality-report tools
+remain version controlled.
 
-### `project_docs/`
+## Packing Methods
 
-只放当前有效的项目级文档：方法设计、创新方案、技术实现报告和全流程输入输出说明。历史方案统一放入 `archive/`。
-
-### `data_pipeline/`
-
-负责把 repo、网页、技术文档、PDF、Markdown、HTML、普通文本转成统一的 `Document JSONL`。大数据和生成数据放在 `data_pipeline/raw/` 和 `data_pipeline/processed/`，默认不进 Git。
-
-### `dependency_graph/`
-
-负责构建 typed hard dependency、rule-based soft dependency，并合并成可供 packing 使用的 `hard_soft_edges.jsonl`。
-
-### `packing_strategies/`
-
-负责把 documents 和 dependency edges 变成长上下文训练窗口。这里包含 random、same_repo、BM25、semantic、DataSculpt-lite、hard-only、hard-gate-soft-fill、selective hard-gate-soft-fill、redundancy ablation、order ablation 等方法。
-
-### `baseline_methods/`
-
-放外部 baseline 适配器。当前主要是 DataSculpt，默认使用 local backend，也保留 upstream DataSculpt 路径。
-
-### `training_server/`
-
-放 8 卡服务器相关内容：训练脚本、LoRA/QLoRA 配置、server handoff、训练控制清单和部署说明。
-
-### `evaluation/`
-
-放训练前后评测：packing fairness、cap sensitivity、dependency-sensitive validation、context gain controls 和训练后评分脚本。
-
-### `implementation/`
-
-放核心 Python 包源码。包名保持 `dapacking`，只移动源码根路径，不改变 import API。
-
-## Current Status
-
-已实现：
+The main experiment matrix includes:
 
 ```text
-repo corpus construction
-external Markdown / HTML / PDF / text / URL corpus construction
-hard dependency graph construction
-rule-based soft dependency graph construction
-hard + soft graph merge
-random / length-aware / same-repo / BM25 / semantic / DataSculpt baselines
-explicitly named dependency-aware packers
-order ablations
-packing metrics
-context-gain validation entry
-QLoRA server training entry
+random
+length_aware
+same_repo
+bm25
+semantic
+datasculpt_lite
+datasculpt_original
+
+dependency_aware_high_precision_hard_only
+dependency_aware_soft_structure_only
+dependency_aware_hard_gate_semantic_fill
+dependency_aware_hard_gate_soft_fill
+dependency_aware_selective_hard_gate_soft_fill
+dependency_aware_hard_plus_soft_same_docs_random_order
+dependency_aware_hard_plus_soft_same_docs_reverse_order
 ```
 
-尚未完成：
+The same-documents random/reverse variants preserve selected document sets and
+change only within-window order, isolating the contribution of dependency-aware
+linearization.
 
-```text
-8-GPU formal training results
-最终 downstream benchmark 对比
-```
+## Evaluation
+
+Pre-training analysis reports:
+
+- token utilization and truncation;
+- semantic similarity and redundant-pair rate;
+- hard, soft, weak, and combined edge coverage;
+- weighted edge coverage;
+- order-aware dependency scores;
+- same-repository pair ratio and packing fairness.
+
+Post-training entry points support validation loss, dependency-sensitive
+context gain, non-edge controls, and repository-level downstream evaluation.
+
+## Documentation
+
+- [Experiment design](project_docs/experiment_design.md)
+- [Innovation plan](project_docs/innovation_plan.md)
+- [Technical implementation report](project_docs/pre_server_technical_details_guide.md)
+- [Pipeline input/output guide](project_docs/pipeline_io_guide.md)
+- [Metric definitions](evaluation/packing_metrics.md)
+- [Server-ready handoff](training_server/server_ready_handoff.md)
+- [Paper draft](paper/draft_v1.md)
+
+Superseded plans and earlier project reports are retained under
+[`archive/`](archive/README.md) for provenance.
+
+## Project Status
+
+Implemented and locally validated:
+
+- repository and external-document corpus construction;
+- hard and structure-gated soft dependency graphs;
+- hard/soft graph merging and filtering;
+- dependency-aware packing methods and ablations;
+- DataSculpt adapters and local baseline integration;
+- packing metrics, fairness checks, and context-gain data preparation;
+- target-model LoRA/QLoRA training entry points.
+
+Pending experimental results:
+
+- target-tokenizer full-scale packing freeze;
+- controlled multi-GPU training across the final method matrix;
+- downstream repository and long-context benchmark evaluation.
