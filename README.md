@@ -196,7 +196,8 @@ context gain, non-edge controls, and repository-level downstream evaluation.
 
 - [Experiment design](project_docs/experiment_design.md)
 - [Innovation plan](project_docs/innovation_plan.md)
-- [Technical implementation report](project_docs/pre_server_technical_details_guide.md)
+- [Method improvement roadmap](project_docs/method_improvement_roadmap.md)
+- [Technical implementation report](project_docs/technical_details_guide.md)
 - [Pipeline input/output guide](project_docs/pipeline_io_guide.md)
 - [Metric definitions](evaluation/packing_metrics.md)
 - [Server-ready handoff](training_server/server_ready_handoff.md)

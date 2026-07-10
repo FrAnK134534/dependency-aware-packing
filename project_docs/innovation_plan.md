@@ -1,6 +1,6 @@
 # Graph-Guided Dependency-Aware Packing Innovation Plan
 
-这份文档说明：如何把代码仓库里的图结构上下文选择思想，转化成本项目的 packing 策略创新点。它面向导师汇报和后续实现，不假设读者已经完全理解所有代码细节。
+这份文档说明如何把代码仓库里的图结构上下文选择思想转化为 packing 策略创新，并给出对应的实现与实验路径。
 
 当前项目已经实现了 hard dependency、rule-based soft dependency、hard-gate-soft-fill packing、order ablation 和服务器训练入口。下一步如果要进一步提高创新度，最自然的方向不是继续堆更多 semantic feature，而是把项目主线升级为：
 
@@ -797,25 +797,25 @@ typed hard edge coverage 是否提高
 order dependency 是否高于 random/reverse
 ```
 
-## 13. 最终导师汇报口径
+## 13. 核心贡献表述
 
-可以用这段话：
+项目的核心贡献可以概括为：
 
 ```text
 现在项目的创新点可以从 dependency-aware packing 进一步收敛成 graph-guided dependency-aware packing。
 
 DraCo、GraphCoder、Repoformer 等工作说明，代码仓库上下文不能只靠文本相似度，而要用 repo graph、dataflow、symbol usage 等结构信息。但这些工作主要是在推理阶段做 context selection。
 
-我的项目把这个思想前移到训练阶段：先把 repo 构造成 typed dependency graph，再从图中选择 dependency subgraph，按依赖方向线性化成 long-context training window。
+本项目把这个思想前移到训练阶段：先把 repo 构造成 typed dependency graph，再从图中选择 dependency subgraph，按依赖方向线性化成 long-context training window。
 
-这样每个训练窗口不是随机文档，也不是普通语义相似文档，而是 source、test、config、docs、example 等围绕同一功能形成的结构化上下文。实验上我会用 semantic / DataSculpt / same-repo / BM25 作为对照，并用 hard-gate-semantic-fill、soft-structure-only、same-docs random order、reverse order 等消融证明收益来自结构依赖和顺序，而不是窗口更满或文本更相似。
+这样每个训练窗口不是随机文档，也不是普通语义相似文档，而是 source、test、config、docs、example 等围绕同一功能形成的结构化上下文。实验使用 semantic / DataSculpt / same-repo / BM25 作为对照，并通过 hard-gate-semantic-fill、soft-structure-only、same-docs random order、reverse order 等消融，判断收益是否来自结构依赖和顺序，而不是窗口更满或文本更相似。
 ```
 
-这段话能比较清楚地回答：
+该表述明确区分以下问题：
 
 ```text
-你和 semantic packing 有什么不同？
-你和 DataSculpt 有什么不同？
-你为什么要做 dependency graph？
-你的 packing 策略到底创新在哪里？
+与 semantic packing 的差异是什么？
+与 DataSculpt 的差异是什么？
+dependency graph 的作用是什么？
+packing 策略的创新点是什么？
 ```

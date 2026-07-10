@@ -1,6 +1,6 @@
-# 我的服务器训练前技术实现报告
+# 技术实现报告
 
-我在这份报告中集中说明服务器训练之前的四个核心环节：
+本文集中说明服务器训练之前的四个核心环节：
 
 ```text
 数据集构建
@@ -10,19 +10,9 @@
 -> packing 质量统计
 ```
 
-这不是一份只讲概念的方案。我会根据自己的当前代码解释：输入是什么、我具体实现了什么、输出长什么样、为什么这样设计，以及我的实现还存在哪些边界。
+## 1. 完整流程
 
-适合在以下场景阅读：
-
-- 导师追问“dependency 到底怎么从代码中抽出来”；
-- 需要解释构图是不是 BFS/DFS；
-- 需要解释 anchor、hard、soft 和 token-fit 怎样填充窗口；
-- 需要判断本地 packing 指标究竟证明了什么；
-- 上服务器前检查数据和 packed JSONL 是否可信。
-
-## 1. 我如何理解完整流程
-
-我把整个服务器前流程压缩为：
+整个服务器前流程可以概括为：
 
 ```text
 repo manifest / external manifest
@@ -69,7 +59,7 @@ PackedSample:
   一个最终可以交给 causal LM 训练的长上下文窗口。
 ```
 
-## 2. 我如何把原始仓库构建成 Document 数据集
+## 2. 原始数据与 Document 数据集构建
 
 ### 2.1 repo manifest 是什么
 
@@ -87,10 +77,10 @@ Git URL
 
 ```text
 repo manifest:
-  告诉我的采集脚本“数据从哪里下载”。
+  告诉采集脚本“数据从哪里下载”。
 
 local manifest:
-  告诉我的 corpus builder“下载后的数据现在放在哪里”。
+  告诉 corpus builder“下载后的数据现在放在哪里”。
 ```
 
 ### 2.2 哪些文件会进入数据集
@@ -101,7 +91,7 @@ local manifest:
 implementation/src/dapacking/data/corpus.py
 ```
 
-我的代码会递归扫描仓库，但跳过：
+代码会递归扫描仓库，但跳过：
 
 ```text
 .git
@@ -125,7 +115,7 @@ IDE 缓存目录
 
 ### 2.3 source_type 如何分类
 
-我根据文件名、后缀和路径做启发式分类：
+系统根据文件名、后缀和路径做启发式分类：
 
 ```text
 README*                    -> readme
@@ -141,11 +131,11 @@ scripts/、*.sh、train.py   -> script
 
 这套分类是启发式规则，不是 AST 或机器学习分类器。路径不规范的仓库可能出现误分类，因此 dataset quality report 中必须检查各类文档比例。
 
-#### 2.3.1 我目前怎样检查分类是否合理
+#### 2.3.1 分类合理性检查
 
-我需要明确区分“分类结果可复现”和“分类结果一定正确”。当前规则是确定性的，所以同一路径每次都会得到相同分类；但这并不等于每个文件的语义角色都被准确识别。
+需要明确区分“分类结果可复现”和“分类结果一定正确”。当前规则是确定性的，所以同一路径每次都会得到相同分类；但这并不等于每个文件的语义角色都被准确识别。
 
-我现在使用三层自动检查：
+当前实现使用三层自动检查：
 
 ```text
 第一层：规则优先级
@@ -180,11 +170,11 @@ examples/model.py:
   会被归为 example；它同时也是代码，但当前 source_type 只能保存一个主角色。
 ```
 
-因此我不能向导师声称“分类已经完全准确”。更准确的表述是：
+因此，当前分类不能被描述为完全准确。更准确的结论是：
 
-> 我目前使用确定性的高覆盖路径规则构建 source type，并通过单元测试和数据分布报告检查异常；正式数据冻结前，我还应增加内容证据、冲突检测和分类置信度。
+> 当前实现使用确定性的高覆盖路径规则构建 source type，并通过单元测试和数据分布报告检查异常；正式数据冻结前仍应增加内容证据、冲突检测和分类置信度。
 
-如果继续增强，我计划为每个 Document 增加：
+后续可为每个 Document 增加：
 
 ```json
 {
@@ -322,7 +312,7 @@ readme
 - 本地 cap=50 会降低 dependency graph 的完整性；
 - 大 cap 构图较慢，主要瓶颈来自同组文档对上的规则判断。
 
-## 3. 我为什么按 repo / collection 分组划分数据
+## 3. 按 repo / collection 分组划分数据
 
 数据划分脚本不会随机拆单个文件，而是先取出所有 repo 或 external collection，再按固定 seed 划分 group：
 
@@ -338,7 +328,7 @@ readme
 
 split 后，edge 也只保留两个端点都在同一 split 的边。
 
-## 4. 我如何发现 Hard dependency
+## 4. Hard dependency 构建
 
 ### 4.1 dependency 规则和 edge builder 的区别
 
@@ -361,7 +351,7 @@ edge builder     = 用评分标准检查所有候选文档对
 
 ### 4.2 A -> B 的方向是什么意思
 
-我在项目中把方向统一定义为：
+项目中的边方向统一定义为：
 
 ```text
 A -> B
@@ -423,7 +413,7 @@ same_domain
 
 这些只表示位置或归属接近，属于 weak proximity，不能单独视为高置信 dependency。
 
-#### 4.3.1 我如何识别 `import_relation`
+#### 4.3.1 `import_relation` 识别
 
 假设候选 source 是：
 
@@ -431,7 +421,7 @@ same_domain
 src/models/encoder.py
 ```
 
-我先从路径生成三类别名：
+系统先从路径生成三类别名：
 
 ```text
 source_stem:
@@ -458,9 +448,9 @@ require("./encoder")
 
 只有 source 和 target 都属于代码后缀，并且属于相同 repo 时，规则才可能通过。
 
-对 `config`、`utils`、`base`、`main` 等泛化 stem，我不会仅凭短文件名匹配，因为这些名字在一个仓库中可能出现很多次。它们必须匹配更完整的模块路径或 import 形式。
+对 `config`、`utils`、`base`、`main` 等泛化 stem，不会仅凭短文件名匹配，因为这些名字在一个仓库中可能出现很多次。它们必须匹配更完整的模块路径或 import 形式。
 
-在批量构图时，我还会先检查 target 文本中是否出现 source stem 或 module hint，只有出现 hint 才执行完整正则。这一步不会改变判断标准，只是减少无效文档对上的正则计算。
+批量构图时会先检查 target 文本中是否出现 source stem 或 module hint，只有出现 hint 才执行完整正则。这一步不会改变判断标准，只是减少无效文档对上的正则计算。
 
 最终方向是：
 
@@ -468,9 +458,9 @@ require("./encoder")
 被导入模块 source -> 执行 import 的 target
 ```
 
-#### 4.3.2 我如何识别 `test_source_relation`
+#### 4.3.2 `test_source_relation` 识别
 
-我先要求：
+首先要求：
 
 ```text
 source.source_type 属于 source 或 script
@@ -485,7 +475,7 @@ test_config.py -> config
 config_test.py -> config
 ```
 
-如果 stem 长度小于 3，或者是 `__init__`、`conftest`，我直接拒绝这条候选边。
+如果 stem 长度小于 3，或者是 `__init__`、`conftest`，则直接拒绝这条候选边。
 
 对普通 stem，例如 `encoder`，下面任一证据可以通过：
 
@@ -508,7 +498,7 @@ schema
 utils
 ```
 
-我只接受 import 或路径证据，不接受“测试文件名碰巧也包含该词”。这样可以减少 `src/config.py` 和大量不相关测试之间的误边。
+此时只接受 import 或路径证据，不接受“测试文件名碰巧也包含该词”。这样可以减少 `src/config.py` 和大量不相关测试之间的误边。
 
 最终方向是：
 
@@ -516,9 +506,9 @@ utils
 被测试的 source -> test document
 ```
 
-#### 4.3.3 我如何识别 README/docs/example 到代码的关系
+#### 4.3.3 README/docs/example 到代码的关系识别
 
-我不会因为 README 和代码处于同一仓库就直接建立 strong edge。候选文档必须显式提到代码 target 的至少一种别名：
+README 和代码处于同一仓库并不足以建立 strong edge。候选文档必须显式提到代码 target 的至少一种别名：
 
 ```text
 完整路径：src/models/encoder.py
@@ -549,11 +539,11 @@ docs -> code target
 example -> code target
 ```
 
-这表达“说明材料作为前文帮助模型预测相关实现”的假设。由于自然语言提及比 import 更容易误判，我没有把 README/docs/example relation 放入最高精度主 relation 集合，而是保留在 full graph 和消融中。
+这表达“说明材料作为前文帮助模型预测相关实现”的假设。由于自然语言提及比 import 更容易误判，README/docs/example relation 不进入最高精度主 relation 集合，而是保留在 full graph 和消融中。
 
-#### 4.3.4 我如何识别 `config_script_relation`
+#### 4.3.4 `config_script_relation` 识别
 
-我先限制角色：source 必须是 config，target 必须是 script。然后检查两种显式方向证据。
+该规则先限制角色：source 必须是 config，target 必须是 script。然后检查两种显式方向证据。
 
 第一种是 config/workflow 调用 script：
 
@@ -561,7 +551,7 @@ example -> code target
 run: python scripts/train.py --config configs/train.yaml
 ```
 
-我会检查 script 完整路径，或检查 script 文件名是否出现在 `python`、`bash`、`sh`、`make`、`command`、`entrypoint` 等调用上下文中。
+系统检查 script 完整路径，或检查 script 文件名是否出现在 `python`、`bash`、`sh`、`make`、`command`、`entrypoint` 等调用上下文中。
 
 第二种是 script 读取 config：
 
@@ -572,7 +562,7 @@ json.load(...)
 load_config("train.yaml")
 ```
 
-我会匹配 config 路径、文件名，或 `open/load/read/parse/yaml.safe_load/json.load` 与 config stem 的共同出现。
+系统匹配 config 路径、文件名，或 `open/load/read/parse/yaml.safe_load/json.load` 与 config stem 的共同出现。
 
 仅仅一个文件叫 config、另一个叫 train 并不足以建边。最终统一方向是：
 
@@ -580,7 +570,7 @@ load_config("train.yaml")
 config -> script
 ```
 
-#### 4.3.5 我如何识别网页和技术文档 Hard relation
+#### 4.3.5 网页和技术文档 Hard relation 识别
 
 `hyperlink_relation` 会读取 HTML collector 保存的 `links/out_links/hrefs/references` metadata，并把链接标准化：
 
@@ -614,7 +604,7 @@ module.APIName
 
 这些规则要求 external collector 保存稳定的 `document_id`、`section_index`、URL、title 和 API metadata。采集阶段 metadata 不完整时，对应 hard relation 的召回率会直接下降。
 
-我还需要主动说明一个方向性边界：当前 `hyperlink_relation` 和 `citation_relation` 按“source 中出现 target 的链接或引用”输出 `source -> target`。这更接近网页导航/引用方向，不一定等同于“target 应作为 source 的前文支持”。import 和 test 的方向与 causal context 假设较清楚，网页链接和论文引用则需要在正式非代码实验前做 relation-specific direction 设计，例如比较：
+这里存在一个方向性边界：当前 `hyperlink_relation` 和 `citation_relation` 按“source 中出现 target 的链接或引用”输出 `source -> target`。这更接近网页导航/引用方向，不一定等同于“target 应作为 source 的前文支持”。import 和 test 的方向与 causal context 假设较清楚，网页链接和论文引用则需要在正式非代码实验前做 relation-specific direction 设计，例如比较：
 
 ```text
 reference direction:
@@ -624,11 +614,11 @@ context-support direction:
   cited page -> citing page
 ```
 
-因此我目前把代码仓库关系作为主结论，把网页/论文关系作为泛化接口和后续方向，不会在方向尚未冻结时把它们混入主论文最强结论。
+因此，当前主结论以代码仓库关系为主，网页/论文关系作为泛化接口和后续方向；在方向尚未冻结前，不将其混入最强实验结论。
 
-#### 4.3.6 我如何把关系判定变成 edge JSONL
+#### 4.3.6 从关系判定到 edge JSONL
 
-对一个 repo/collection，我先按角色建立候选桶，再执行对应规则：
+对每个 repo/collection，先按角色建立候选桶，再执行对应规则：
 
 ```text
 code -> code       检查 import
@@ -639,7 +629,7 @@ api_doc -> usage/tutorial/example
 all relevant sections -> hyperlink/citation/definition/reference
 ```
 
-同一 `(source_docid, target_docid)` 命中多个关系时，我不会输出多条重复记录，而是先把 label 放进 set，最后按照固定 relation order 合并成一条 `DependencyEdge`。
+同一 `(source_docid, target_docid)` 命中多个关系时，不输出多条重复记录，而是先把 label 放进 set，最后按照固定 relation order 合并成一条 `DependencyEdge`。
 
 edge metadata 同时保存 source/target path、repo、collection、document_id 和 URL，方便下游过滤、统计和定位构图问题。
 
@@ -683,7 +673,7 @@ hyperlink_relation
 
 ### 4.5 构图为什么不是 BFS 或 DFS
 
-BFS 和 DFS 是“已经有图以后怎样遍历图”。我首先需要解决的是“哪些节点之间应该有边”，因此我在 hard graph 构建中采用 pairwise rule extraction：
+BFS 和 DFS 是“已经有图以后怎样遍历图”。Hard graph 构建首先解决“哪些节点之间应该有边”，因此采用 pairwise rule extraction：
 
 ```text
 1. 按 repo / collection 分组；
@@ -711,19 +701,19 @@ O(sum_g |D_g|^2)
 - data-flow graph；
 - call graph。
 
-因此，我所说的“typed graph”目前主要指 relation label 有类型，而不是声称已经实现了完整的异构程序图或 GNN。
+因此，“typed graph”目前主要指 relation label 有类型，并不表示已经实现完整的异构程序图或 GNN。
 
-## 5. 我如何构建 Soft dependency
+## 5. Soft dependency 构建
 
 ### 5.1 Soft edge 的角色
 
-我的 hard edge 精度较高，但召回率有限。例如两个文件没有显式 import，却共享同一 API、路径模块和角色关系。我用 soft dependency 发现这类“可能有帮助，但证据还不足以算 hard”的候选。
+Hard edge 精度较高，但召回率有限。例如两个文件没有显式 import，却共享同一 API、路径模块和角色关系。Soft dependency 用于发现这类“可能有帮助，但证据还不足以算 hard”的候选。
 
-我的第一版 soft dependency 不调用 base model，也不使用 `loss(B)-loss(A+B)` 构图，而是使用可解释规则。
+第一版 soft dependency 不调用 base model，也不使用 `loss(B)-loss(A+B)` 构图，而是使用可解释规则。
 
 ### 5.2 对每个 target 寻找 source
 
-我的 soft builder 把每个 Document 依次作为 target B，再为它寻找候选 source A：
+Soft builder 把每个 Document 依次作为 target B，再为它寻找候选 source A：
 
 ```text
 for each target B:
@@ -736,7 +726,7 @@ for each target B:
 
 默认 `same_group_only=true`，所以代码仓库数据通常只在同一 repo 内寻找 soft source；外部数据通常只在同一 collection 内寻找。
 
-当 group 较小时，我扫描组内全部文档。当 group 较大时，我通过 token postings、symbol postings、path postings、parent、document_id 和 source_type 先缩小候选集合，而不是无条件比较所有 pair。
+当 group 较小时，扫描组内全部文档。当 group 较大时，通过 token postings、symbol postings、path postings、parent、document_id 和 source_type 先缩小候选集合，而不是无条件比较所有 pair。
 
 #### 5.2.1 小 group 和大 group 的候选召回不同
 
@@ -748,9 +738,9 @@ candidate_pool_size = 120
 top_k_per_target = 8
 ```
 
-如果一个 repo/collection 不超过 320 个 Document，我会对当前 target 之外的所有文档计算 soft feature。这样在小 group 中不会因为预筛选漏掉候选。
+如果一个 repo/collection 不超过 320 个 Document，则对当前 target 之外的所有文档计算 soft feature。这样在小 group 中不会因为预筛选漏掉候选。
 
-如果 group 超过 320 个 Document，我先构建多个倒排表：
+如果 group 超过 320 个 Document，则先构建多个倒排表：
 
 ```text
 token_postings:
@@ -772,7 +762,7 @@ source_type_postings:
   source/test/config/api_doc 等角色 -> 对应文档
 ```
 
-对于 target B，我使用 `B.path + B.content` 的 token 作为 query，并给候选 source A 累积召回分：
+对于 target B，使用 `B.path + B.content` 的 token 作为 query，并为候选 source A 累积召回分：
 
 ```text
 共享高排名 query token:
@@ -794,7 +784,7 @@ source_type_postings:
   + 0.75
 ```
 
-如果某个 token 出现在组内超过一半文档中，我把它视为过于常见的词，不用它召回候选。目标 query 最多查看频率最高的 96 个 token。
+如果某个 token 出现在组内超过一半文档中，则将其视为过于常见的词，不用它召回候选。目标 query 最多查看频率最高的 96 个 token。
 
 这个召回分只用于决定“哪些 A 值得进一步计算完整 soft score”，不会直接成为最终 edge weight。默认参数下，大 group 最多保留大约：
 
@@ -806,11 +796,11 @@ max(320, 120 * 4, 8 * 12) = 480
 
 当前本地 `repo_main_v2_large` 使用 `cap=50`，每个 repo 都远小于 320，因此这批本地 soft graph 实际走的是“组内全候选扫描”，没有触发大 group 的倒排召回分支。倒排召回主要服务于未来 cap=500 或更大的正式数据集。
 
-另外，当前 repo corpus metadata 没有显式写入 `parent` 字段，父目录是由 `Document.parent` 属性从 path 动态计算的；而候选召回中的 `parent_postings` 读取 metadata。因此在当前 repo 数据上，这一条倒排召回通道通常为空，真正的同目录信息仍会在后续 `section_or_file_proximity` feature 中计算。正式扩大数据前，我应统一这两个数据接口。
+另外，当前 repo corpus metadata 没有显式写入 `parent` 字段，父目录是由 `Document.parent` 属性从 path 动态计算的；而候选召回中的 `parent_postings` 读取 metadata。因此在当前 repo 数据上，这一条倒排召回通道通常为空，真正的同目录信息仍会在后续 `section_or_file_proximity` feature 中计算。正式扩大数据前需要统一这两个数据接口。
 
 #### 5.2.2 候选方向怎样确定
 
-我不是先计算无方向的 similarity 再随意决定方向，而是固定：
+Soft edge 不是先计算无方向的 similarity 再随意决定方向，而是固定：
 
 ```text
 source A = 可能作为前文的候选
@@ -829,7 +819,7 @@ test -> source = 0.0
 
 ### 5.3 七个 soft feature
 
-我的当前公式是：
+当前公式是：
 
 ```text
 w_soft(A -> B)
@@ -853,7 +843,7 @@ w_soft(A -> B)
 它偏向词法匹配，适合路径名、API 名、专有术语。
 ```
 
-我把 `B.path + B.content` 分词后作为 BM25 query，对所有候选 A 得到原始分数。然后在当前 target B 的候选集合内归一化：
+将 `B.path + B.content` 分词后作为 BM25 query，对所有候选 A 得到原始分数。然后在当前 target B 的候选集合内归一化：
 
 ```text
 bm25_score(A,B)
@@ -869,7 +859,7 @@ bm25_score(A,B)
 它衡量整体词汇主题是否接近。
 ```
 
-我在每个 group 内建立 TF-IDF index。每个文档的 TF-IDF 文本同时包含经过 `/`、`_`、`-` 拆分的 path hint 和正文，并只保留权重最高的 256 个 term，然后计算：
+每个 group 内建立独立的 TF-IDF index。每个文档的 TF-IDF 文本同时包含经过 `/`、`_`、`-` 拆分的 path hint 和正文，并只保留权重最高的 256 个 term，然后计算：
 
 ```text
 tfidf_score(A,B)
@@ -883,7 +873,7 @@ tfidf_score(A,B)
 再计算共享符号比例。
 ```
 
-我从以下位置抽取 symbol：
+Symbol 从以下位置抽取：
 
 ```text
 metadata: symbols、api_names、api_name、term
@@ -932,7 +922,7 @@ api_doc -> example = 0.9
 technical_doc -> tutorial = 0.75
 ```
 
-我的完整主要先验还包括：
+完整的主要先验还包括：
 
 ```text
 script -> test                0.85
@@ -953,7 +943,7 @@ paper_section -> paper_section 0.45
 会得到少量分数。它只提高召回，不应单独证明真实 dependency。
 ```
 
-我采用累加式 proximity：
+Proximity 采用累加式计算：
 
 ```text
 同 repo                    +0.20
@@ -987,7 +977,7 @@ redundancy(A,B)
 
 ### 5.4 Structure gate 为什么必要
 
-只使用 BM25 或 TF-IDF，很容易退化成普通 semantic packing。因此我的 soft builder 默认要求：
+只使用 BM25 或 TF-IDF，很容易退化成普通 semantic packing。因此 soft builder 默认要求：
 
 ```text
 至少两个正向 channel > 0
@@ -1005,7 +995,7 @@ section_or_file_proximity >= 0.35
 
 因此“文字相似但没有任何结构联系”的文档对不会仅靠 BM25/TF-IDF 进入 soft graph。
 
-我的具体判断顺序是：
+具体判断顺序是：
 
 ```text
 1. 计算 6 个正向 feature 和 1 个 redundancy penalty；
@@ -1021,7 +1011,7 @@ section_or_file_proximity >= 0.35
 
 ### 5.5 阈值和 top-k
 
-我的六个正向权重之和当前正好是：
+六个正向权重之和当前正好是：
 
 ```text
 0.22 + 0.20 + 0.22 + 0.14 + 0.10 + 0.12 = 1.00
@@ -1042,7 +1032,7 @@ raw
 soft_score = clip(raw / positive_weight_sum, 0, 1)
 ```
 
-随后我执行：
+随后执行：
 
 ```text
 min_soft_score = 0.18
@@ -1051,13 +1041,13 @@ candidate_pool_size = 120
 candidate_scan_limit = 320
 ```
 
-对一个 target，我先按 soft score 从高到低排序，最多经过 `candidate_pool_size=120` 的中间截取，最后只保留前 8 个 source，输出最多 8 条 `A -> target` soft edge。
+对每个 target，先按 soft score 从高到低排序，最多经过 `candidate_pool_size=120` 的中间截取，最后只保留前 8 个 source，输出最多 8 条 `A -> target` soft edge。
 
 `top_k_per_target=8` 控制的是每个 target 的入边数量，能够防止每个 target 连接过多 source；但它不限制同一个热门 source 指向多少个不同 target，所以高频核心文件仍可能成为高 out-degree hub。这一点会影响 anchor 选择，需要结合 hub document report 检查。
 
 #### 5.5.1 一个 Soft edge 的完整计算例子
 
-假设我正在判断：
+假设需要判断：
 
 ```text
 A = src/model.py
@@ -1098,7 +1088,7 @@ score
 = 0.505
 ```
 
-因为 `0.505 >= 0.18`，它可以进入 B 的候选排序。如果它仍位于 B 的前 8 名，我输出：
+因为 `0.505 >= 0.18`，它可以进入 B 的候选排序。如果它仍位于 B 的前 8 名，则输出：
 
 ```text
 src/model.py -> tests/test_model.py
@@ -1108,7 +1098,7 @@ weight = 0.505
 
 ### 5.6 Soft edge 为什么可解释
 
-我为每条 soft edge 保存 feature breakdown：
+每条 soft edge 都保存 feature breakdown：
 
 ```json
 {
@@ -1131,9 +1121,9 @@ weight = 0.505
 }
 ```
 
-所以我可以追溯“为什么 A 被认为可能帮助 B”，而不是只得到一个无法解释的 embedding cosine。
+因此可以追溯“为什么 A 被认为可能帮助 B”，而不是只得到一个无法解释的 embedding cosine。
 
-## 6. 我如何合并 Hard 和 Soft edge
+## 6. Hard 和 Soft edge 合并
 
 hard builder 和 soft builder 分别输出：
 
@@ -1175,7 +1165,7 @@ merged_weight = min(hard_weight + soft_weight, 2.0)
 - 消融实验可以准确删除某一类证据；
 - 发生异常时可以追踪边来自哪个规则。
 
-## 7. 我如何把 dependency graph 变成长上下文窗口
+## 7. 从 dependency graph 到长上下文窗口
 
 ### 7.1 Packing 的输入和输出
 
@@ -1219,9 +1209,9 @@ seed
 </doc>
 ```
 
-如果单个文档连同标签已经超过 `max_tokens`，我的当前实现会截断正文，使这个文档单独能够放入一个窗口。
+如果单个文档连同标签已经超过 `max_tokens`，当前实现会截断正文，使这个文档单独能够放入一个窗口。
 
-我当前还没有把一个超长文件切成多个 Document，而是保留前半部分并记录 overflow token。这会丢失超长文件后部内容，是我当前数据粒度上的限制。
+当前实现没有把一个超长文件切成多个 Document，而是保留前半部分并记录 overflow token。这会丢失超长文件后部内容，是当前数据粒度上的限制。
 
 ### 7.3 anchor 实际不是随机选择
 
@@ -1259,7 +1249,7 @@ outgoing dependency 数量最多的文档
 S = [A, B]
 ```
 
-对候选 C，我的 packer 查看：
+对候选 C，packer 查看：
 
 ```text
 max(w(A -> C), w(B -> C))
@@ -1371,7 +1361,7 @@ random/reverse order 消融会先复用主方法选出的同一组 docids，然�
 还是来自把 source 放在 target 前面
 ```
 
-### 7.10 我的论文目标函数和代码实现是什么关系
+### 7.10 目标函数和代码实现的关系
 
 论文设计可以写成：
 
@@ -1384,9 +1374,9 @@ max J(S)
 - mu * T(S)
 ```
 
-但我的当前代码没有枚举所有可能窗口并直接求这个全局最优值，也没有在每次加文档时完整计算 `J(S+d)-J(S)`。
+但当前代码没有枚举所有可能窗口并直接求这个全局最优值，也没有在每次加文档时完整计算 `J(S+d)-J(S)`。
 
-我目前实现的是它的分阶段贪心近似：
+目前实现的是该目标的分阶段贪心近似：
 
 ```text
 D_hard  -> hard fill
@@ -1398,9 +1388,9 @@ T       -> 单文档预截断和容量约束
 
 这一点必须诚实说明。未来的 saturated marginal-gain subgraph packing 才会更直接地优化统一目标函数。
 
-## 8. 我如何处理 Tokenizer 与窗口长度
+## 8. Tokenizer 与窗口长度
 
-我在项目中区分两套“token”用途：
+项目中区分两套“token”用途：
 
 ```text
 词法 tokenizer:
@@ -1428,7 +1418,7 @@ Qwen/Qwen2.5-Coder-7B
 
 BM25/TF-IDF 仍然可以继续使用轻量词法 token；需要重新 freeze 的是窗口 token counting 和 truncation。
 
-## 9. 我如何在代码中计算 Packing 指标
+## 9. Packing 指标计算
 
 ### 9.1 Token utilization
 
@@ -1586,7 +1576,7 @@ same_repo_pair_ratio
 
 它用于判断某方法是否只是把同仓库文件集中起来。dependency-aware 方法默认同 group 填充，因此该比例通常较高；对比 `same_repo` baseline 才能判断 dependency graph 是否提供了超出普通局部性的收益。
 
-## 10. 我用一个小例子串起完整流程
+## 10. 完整流程示例
 
 假设 repo 中有：
 
@@ -1629,7 +1619,7 @@ hard-gate-soft-fill 可能这样构建窗口：
 
 这正是 order metric、reverse/random ablation 和未来 graph linearization 要解决的问题。
 
-## 11. 我设置的 baseline 分别控制什么变量
+## 11. Baseline 与控制变量
 
 ```text
 random:
@@ -1666,7 +1656,7 @@ same_docs_random/reverse_order:
   选中文档完全相同，只改变顺序，验证 order-aware claim。
 ```
 
-## 12. 我当前实现中必须主动说明的边界
+## 12. 当前实现边界
 
 ### 12.1 方法层边界
 
@@ -1693,7 +1683,7 @@ same_docs_random/reverse_order:
 - redundancy 使用词法 Jaccard，不等价于真实语义重复；
 - simple tokenizer 结果只能做本地趋势验证。
 
-## 13. 导师可能追问的简短回答
+## 13. 常见实现问题
 
 ### 构图是 BFS 还是 DFS？
 
@@ -1721,13 +1711,13 @@ same_docs_random/reverse_order:
 
 ### 论文公式是否已经原样实现？
 
-> 我当前实现的是分阶段贪心近似：hard fill、soft fill、token-fit 和 redundancy penalty 分别对应目标函数各项。完整 marginal-gain 联合优化还没有实现。
+> 当前实现是分阶段贪心近似：hard fill、soft fill、token-fit 和 redundancy penalty 分别对应目标函数各项。完整 marginal-gain 联合优化尚未实现。
 
 ### 本地结果现在能证明什么？
 
 > 能证明数据、构图、packing、消融和指标流水线可运行，也能证明主方法在离线结构指标上产生预期变化；不能替代目标 tokenizer packing、服务器训练和下游能力评测。
 
-## 14. 我的核心代码入口
+## 14. 核心代码入口
 
 ```text
 Document / PackedSample:
@@ -1767,13 +1757,3 @@ group split:
   data_pipeline/scripts/split_by_repo.py
 ```
 
-如果只剩很短时间复习，至少掌握以下六句话：
-
-```text
-1. repo 文件被统一表示成带 repo/path/source_type metadata 的 Document。
-2. hard graph 通过同组文档对上的显式规则抽边，不是 BFS/DFS。
-3. soft graph 是 structure-gated、top-k、可解释的弱候选图。
-4. 主方法按 anchor -> hard -> soft -> token-fit 贪心填充窗口。
-5. 每个文档默认只使用一次，顺序是依赖驱动插入顺序，不是完整拓扑排序。
-6. 本地指标证明窗口结构改变，最终有效性仍要靠目标 tokenizer、训练和下游评测。
-```
