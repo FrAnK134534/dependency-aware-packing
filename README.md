@@ -4,13 +4,14 @@
 
 > 在固定模型、固定 tokenizer、固定 context length、固定训练 token budget 的条件下，只改变长上下文训练样本的 packing 策略，模型是否能更好地学习跨文档依赖？
 
-当前主线是 **Hard-Soft / Graph-Guided Dependency-Aware Packing**：
+当前主线是 **Typed Graph-Gated Dependency Subgraph Packing**：
 
 ```text
-hard dependency = 高精度显式结构依赖
-soft dependency = 规则生成的弱依赖候选
-token-fit       = 保证窗口利用率
-order-aware     = 让依赖源尽量出现在依赖目标前面
+typed hard graph       = 高精度、有类型、有方向的显式结构依赖
+structure-gated soft   = 必须命中结构证据的弱依赖候选
+selective subgraph     = 从 dependency graph 中选出窗口子图
+redundancy-aware fit   = 保证窗口利用率，同时避免重复堆叠
+order-aware linearize  = 让依赖源尽量出现在依赖目标前面
 ```
 
 8 卡 NVLink 服务器是实验条件，不是论文贡献。论文贡献是如何构造更有学习价值的长上下文训练窗口。
@@ -50,8 +51,8 @@ project_docs/innovation_plan.md
 project_docs/experiment_design.md
   -> 完整方法设计和实验设计。
 
-project_docs/code_implementation_guide.md
-  -> 面向导师追问的代码实现讲解。
+project_docs/pre_server_technical_details_guide.md
+  -> 第一人称代码实现报告，详细解释数据、构图、edge、packing 和指标。
 
 project_docs/pipeline_io_guide.md
   -> 从原始数据到 packed token window 的输入输出流程。
@@ -132,7 +133,7 @@ python packing_strategies/scripts/run_packing_matrix.py \
   --input data_pipeline/examples/code_docs.jsonl \
   --edges artifacts/local/outputs/example_hard_soft_edges.jsonl \
   --output-dir artifacts/local/outputs/example_packed \
-  --methods same_repo,bm25,semantic,datasculpt_lite,dependency_aware_hard_gate_soft_fill \
+  --methods same_repo,bm25,semantic,datasculpt_lite,dependency_aware_hard_gate_semantic_fill,dependency_aware_hard_gate_soft_fill,dependency_aware_selective_hard_gate_soft_fill \
   --max-tokens 512 \
   --tokenizer simple \
   --summary artifacts/local/outputs/example_packed/summary.csv
@@ -155,7 +156,7 @@ bash training_server/scripts/run_7b_8k_qlora.sh
 
 ### `project_docs/`
 
-放当前有效设计文档。这里回答“项目为什么这么做、创新点是什么、代码怎么实现、全流程输入输出是什么”。
+只放当前有效的项目级文档：方法设计、创新方案、技术实现报告和全流程输入输出说明。历史方案统一放入 `archive/`。
 
 ### `data_pipeline/`
 
@@ -167,7 +168,7 @@ bash training_server/scripts/run_7b_8k_qlora.sh
 
 ### `packing_strategies/`
 
-负责把 documents 和 dependency edges 变成长上下文训练窗口。这里包含 random、same_repo、BM25、semantic、DataSculpt-lite、hard-only、hard-gate-soft-fill、order ablation 等方法。
+负责把 documents 和 dependency edges 变成长上下文训练窗口。这里包含 random、same_repo、BM25、semantic、DataSculpt-lite、hard-only、hard-gate-soft-fill、selective hard-gate-soft-fill、redundancy ablation、order ablation 等方法。
 
 ### `baseline_methods/`
 

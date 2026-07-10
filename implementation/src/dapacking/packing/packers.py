@@ -398,6 +398,8 @@ class DependencyAwarePacker(BasePacker):
     token_fit_fill: bool = False
     token_fit_target_utilization: float = 0.9
     strong_first: bool = False
+    soft_score_mode: str = "edge_weight"
+    use_redundancy_penalty: bool = True
 
     def pack(self, documents: list[Document]) -> list[PackedSample]:
         documents, truncated_by_docid = self._prepare_documents(documents)
@@ -509,10 +511,15 @@ class DependencyAwarePacker(BasePacker):
         score = 0.0
         for label in filtered_labels:
             if label in SOFT_DEPENDENCY_LABELS:
-                score += float(edge.metadata.get("soft_weight", edge.weight))
+                score += self._soft_edge_score(edge)
             else:
                 score += weights.get(label, 0.0)
         return score
+
+    def _soft_edge_score(self, edge: DependencyEdge) -> float:
+        if self.soft_score_mode == "structure_only":
+            return _soft_structure_only_score(edge)
+        return float(edge.metadata.get("soft_weight", edge.weight))
 
     def _allowed_dependency_labels(self) -> frozenset[str] | None:
         if self.config.allowed_dependency_labels is not None:
@@ -665,7 +672,11 @@ class DependencyAwarePacker(BasePacker):
             )
             same_repo_bonus = 1.0 if anchor_group and anchor_group == document_group(candidate) else 0.0
             fit_score = candidate_tokens / max(remaining_budget, 1)
-            redundancy_penalty = max(token_jaccard(existing, candidate) for existing in current)
+            redundancy_penalty = (
+                max(token_jaccard(existing, candidate) for existing in current)
+                if self.use_redundancy_penalty
+                else 0.0
+            )
             score = (
                 0.65 * fit_score
                 + 0.20 * dependency_bonus
@@ -760,6 +771,11 @@ class DependencyAwareSoftRuleOnlyPacker(DependencyAwarePacker):
     token_fit_fill = True
 
 
+class DependencyAwareSoftStructureOnlyPacker(DependencyAwareSoftRuleOnlyPacker):
+    token_fit_fill = False
+    soft_score_mode = "structure_only"
+
+
 class DependencyAwareHardPlusSoftRulePacker(DependencyAwarePacker):
     allowed_dependency_labels = frozenset(DEFAULT_HIGH_PRECISION_RELATIONS) | SOFT_DEPENDENCY_LABELS
     token_fit_fill = True
@@ -842,6 +858,282 @@ class DependencyAwareHardGateSoftFillPacker(DependencyAwarePacker):
             return self._dependency_scores_from_edges(edges)
         finally:
             self.config.allowed_dependency_labels = previous
+
+
+class DependencyAwareHardGateSoftFillNoRedundancyPacker(DependencyAwareHardGateSoftFillPacker):
+    use_redundancy_penalty = False
+
+
+class DependencyAwareSelectiveHardGateSoftFillPacker(DependencyAwareHardGateSoftFillPacker):
+    selective_dependency_threshold: float = 0.18
+    token_fit_dependency_threshold: float = 0.05
+
+    def _best_candidate(
+        self,
+        current: list[Document],
+        candidates: list[Document],
+        current_tokens: int,
+        token_counts: dict[str, int],
+        dependency_scores: dict[str, dict[str, float]],
+    ) -> tuple[Document | None, float]:
+        best_doc: Document | None = None
+        best_score = -1.0
+        threshold = max(self.config.min_dependency_score, self.selective_dependency_threshold)
+
+        for candidate in candidates:
+            candidate_tokens = token_counts[candidate.docid]
+            if current_tokens + candidate_tokens > self.config.max_tokens:
+                continue
+
+            dep = max(
+                dependency_scores.get(existing.docid, {}).get(candidate.docid, 0.0)
+                for existing in current
+            )
+            if dep < threshold:
+                continue
+
+            redundancy_penalty = (
+                max(token_jaccard(existing, candidate) for existing in current)
+                if self.use_redundancy_penalty
+                else 0.0
+            )
+            if self.use_redundancy_penalty and redundancy_penalty >= self.config.redundancy_threshold:
+                continue
+
+            capacity_bonus = 1.0 - min(
+                candidate_tokens / max(self.config.max_tokens, 1),
+                1.0,
+            )
+            score = dep + 0.05 * capacity_bonus - 0.22 * redundancy_penalty
+            if score > best_score:
+                best_doc = candidate
+                best_score = score
+
+        return best_doc, best_score
+
+    def _best_token_fit_candidate(
+        self,
+        current: list[Document],
+        candidates: list[Document],
+        current_tokens: int,
+        token_counts: dict[str, int],
+        dependency_scores: dict[str, dict[str, float]],
+    ) -> tuple[Document | None, float]:
+        remaining_budget = self.config.max_tokens - current_tokens
+        if remaining_budget <= 0:
+            return None, -1.0
+
+        anchor_group = document_group(current[0])
+        best_doc: Document | None = None
+        best_score = -1.0
+
+        for candidate in candidates:
+            candidate_tokens = token_counts[candidate.docid]
+            if candidate_tokens > remaining_budget:
+                continue
+
+            dependency_bonus = max(
+                dependency_scores.get(existing.docid, {}).get(candidate.docid, 0.0)
+                for existing in current
+            )
+            same_parent_bonus = (
+                1.0 if any(_same_parent(existing, candidate) for existing in current) else 0.0
+            )
+            if (
+                dependency_bonus < self.token_fit_dependency_threshold
+                and same_parent_bonus <= 0.0
+            ):
+                continue
+
+            redundancy_penalty = (
+                max(token_jaccard(existing, candidate) for existing in current)
+                if self.use_redundancy_penalty
+                else 0.0
+            )
+            if self.use_redundancy_penalty and redundancy_penalty >= self.config.redundancy_threshold:
+                continue
+
+            same_repo_bonus = 1.0 if anchor_group and anchor_group == document_group(candidate) else 0.0
+            fit_score = candidate_tokens / max(remaining_budget, 1)
+            score = (
+                0.52 * fit_score
+                + 0.32 * dependency_bonus
+                + 0.12 * same_parent_bonus
+                + 0.06 * same_repo_bonus
+                - 0.25 * redundancy_penalty
+            )
+
+            if score > best_score:
+                best_doc = candidate
+                best_score = score
+
+        return best_doc, best_score
+
+
+class DependencyAwareSelectiveHardGateSoftFillNoRedundancyPacker(
+    DependencyAwareSelectiveHardGateSoftFillPacker
+):
+    use_redundancy_penalty = False
+
+
+class DependencyAwareHardGateSemanticFillPacker(DependencyAwarePacker):
+    token_fit_fill = True
+    hard_labels = frozenset(DEFAULT_HIGH_PRECISION_RELATIONS)
+
+    def pack(self, documents: list[Document]) -> list[PackedSample]:
+        documents, truncated_by_docid = self._prepare_documents(documents)
+        remaining = {document.docid: document for document in documents}
+        token_counts = {document.docid: document_window_tokens(document) for document in documents}
+        dependency_edges = self._load_or_build_dependency_edges(documents)
+        hard_scores = self._dependency_scores_from_edges_with_allowed(
+            dependency_edges,
+            self.hard_labels,
+        )
+        semantic_index = TfidfIndex(documents)
+        doc_indices = {document.docid: index for index, document in enumerate(documents)}
+        samples: list[PackedSample] = []
+
+        while remaining:
+            anchor = self._select_anchor(list(remaining.values()), token_counts, hard_scores)
+            del remaining[anchor.docid]
+            current = [anchor]
+            current_tokens = token_counts[anchor.docid]
+            current_group = document_group(anchor)
+
+            current, current_tokens = self._fill_by_dependency(
+                current,
+                current_tokens,
+                remaining,
+                current_group,
+                token_counts,
+                hard_scores,
+            )
+            current, current_tokens = self._fill_by_semantic(
+                current,
+                current_tokens,
+                remaining,
+                current_group,
+                token_counts,
+                semantic_index,
+                doc_indices,
+            )
+            current, current_tokens = self._fill_by_token_fit(
+                current,
+                current_tokens,
+                remaining,
+                token_counts,
+                hard_scores,
+            )
+
+            samples.append(
+                self._make_sample(
+                    len(samples),
+                    current,
+                    self._sample_truncated_tokens(current, truncated_by_docid),
+                )
+            )
+
+        return samples
+
+    def _dependency_scores_from_edges_with_allowed(
+        self,
+        edges: list[DependencyEdge],
+        allowed_labels: frozenset[str],
+    ) -> dict[str, dict[str, float]]:
+        previous = self.config.allowed_dependency_labels
+        self.config.allowed_dependency_labels = tuple(allowed_labels)
+        try:
+            return self._dependency_scores_from_edges(edges)
+        finally:
+            self.config.allowed_dependency_labels = previous
+
+    def _fill_by_semantic(
+        self,
+        current: list[Document],
+        current_tokens: int,
+        remaining: dict[str, Document],
+        current_group: str,
+        token_counts: dict[str, int],
+        semantic_index: TfidfIndex,
+        doc_indices: dict[str, int],
+    ) -> tuple[list[Document], int]:
+        while remaining:
+            candidates = [
+                document
+                for document in remaining.values()
+                if not current_group or document_group(document) == current_group
+            ]
+            if not candidates:
+                break
+
+            candidate, score = self._best_semantic_candidate(
+                current,
+                candidates,
+                current_tokens,
+                token_counts,
+                semantic_index,
+                doc_indices,
+            )
+            if candidate is None or score < self.config.min_similarity_score:
+                break
+
+            current.append(candidate)
+            current_tokens += token_counts[candidate.docid]
+            del remaining[candidate.docid]
+
+        return current, current_tokens
+
+    def _best_semantic_candidate(
+        self,
+        current: list[Document],
+        candidates: list[Document],
+        current_tokens: int,
+        token_counts: dict[str, int],
+        semantic_index: TfidfIndex,
+        doc_indices: dict[str, int],
+    ) -> tuple[Document | None, float]:
+        best_doc: Document | None = None
+        best_score = -1.0
+        current_indices = [doc_indices[document.docid] for document in current]
+
+        if self.config.candidate_pool_size > 0 and len(candidates) > self.config.candidate_pool_size:
+            anchor_index = current_indices[0]
+            candidates = sorted(
+                candidates,
+                key=lambda candidate: semantic_index.cosine(
+                    anchor_index,
+                    doc_indices[candidate.docid],
+                ),
+                reverse=True,
+            )[: self.config.candidate_pool_size]
+
+        for candidate in candidates:
+            candidate_tokens = token_counts[candidate.docid]
+            if current_tokens + candidate_tokens > self.config.max_tokens:
+                continue
+
+            candidate_index = doc_indices[candidate.docid]
+            similarities = [
+                semantic_index.cosine(candidate_index, existing_index)
+                for existing_index in current_indices
+            ]
+            anchor_similarity = similarities[0] if similarities else 0.0
+            avg_similarity = sum(similarities) / max(len(similarities), 1)
+            max_similarity = max(similarities) if similarities else 0.0
+            fit_after = (current_tokens + candidate_tokens) / max(self.config.max_tokens, 1)
+            fit_bonus = 1.0 - abs(0.9 - min(fit_after, 1.0))
+            redundancy_penalty = max(0.0, max_similarity - self.config.redundancy_threshold)
+            score = (
+                0.72 * anchor_similarity
+                + 0.28 * avg_similarity
+                + 0.04 * fit_bonus
+                - 0.30 * redundancy_penalty
+            )
+            if score > best_score:
+                best_doc = candidate
+                best_score = score
+
+        return best_doc, best_score
 
 
 class DependencyAwareHardPlusSoftOrderAblationPacker(DependencyAwareHardGateSoftFillPacker):
@@ -964,6 +1256,62 @@ def average_semantic_metrics(documents: list[Document]) -> tuple[float, float]:
     return total / max(count, 1), redundant / max(count, 1)
 
 
+def _soft_structure_only_score(edge: DependencyEdge) -> float:
+    features = _merged_soft_features(edge.metadata.get("soft_features", {}))
+    if not features:
+        return 0.0
+    gate_hits = edge.metadata.get("soft_gate_hits", [])
+    if not isinstance(gate_hits, list) or not gate_hits:
+        gate_hits = [
+            key
+            for key in (
+                "shared_symbol_score",
+                "path_module_score",
+                "role_transition_prior",
+                "section_or_file_proximity",
+            )
+            if float(features.get(key, 0.0)) > 0.0
+        ]
+        if not gate_hits:
+            return 0.0
+
+    shared_symbol = float(features.get("shared_symbol_score", 0.0))
+    path_module = float(features.get("path_module_score", 0.0))
+    role_transition = float(features.get("role_transition_prior", 0.0))
+    proximity = float(features.get("section_or_file_proximity", 0.0))
+    redundancy = float(features.get("redundancy_penalty", 0.0))
+    score = (
+        0.34 * shared_symbol
+        + 0.26 * path_module
+        + 0.22 * role_transition
+        + 0.18 * proximity
+        - 0.18 * redundancy
+    )
+    return max(0.0, min(1.0, score))
+
+
+def _merged_soft_features(raw_features: object) -> dict[str, float]:
+    if isinstance(raw_features, dict):
+        return {
+            str(key): float(value)
+            for key, value in raw_features.items()
+            if isinstance(value, (int, float))
+        }
+    if not isinstance(raw_features, list):
+        return {}
+
+    merged: dict[str, float] = {}
+    for item in raw_features:
+        if not isinstance(item, dict):
+            continue
+        for key, value in item.items():
+            if not isinstance(value, (int, float)):
+                continue
+            feature = str(key)
+            merged[feature] = max(merged.get(feature, 0.0), float(value))
+    return merged
+
+
 def available_packing_methods() -> tuple[str, ...]:
     return tuple(sorted(_packer_registry()))
 
@@ -997,8 +1345,19 @@ def _packer_registry() -> dict[str, type[BasePacker]]:
             DependencyAwareHighPrecisionSameDocsReverseOrderPacker
         ),
         "dependency_aware_soft_rule_only": DependencyAwareSoftRuleOnlyPacker,
+        "dependency_aware_soft_structure_only": DependencyAwareSoftStructureOnlyPacker,
         "dependency_aware_hard_plus_soft_rule": DependencyAwareHardPlusSoftRulePacker,
+        "dependency_aware_hard_gate_semantic_fill": DependencyAwareHardGateSemanticFillPacker,
         "dependency_aware_hard_gate_soft_fill": DependencyAwareHardGateSoftFillPacker,
+        "dependency_aware_hard_gate_soft_fill_no_redundancy": (
+            DependencyAwareHardGateSoftFillNoRedundancyPacker
+        ),
+        "dependency_aware_selective_hard_gate_soft_fill": (
+            DependencyAwareSelectiveHardGateSoftFillPacker
+        ),
+        "dependency_aware_selective_hard_gate_soft_fill_no_redundancy": (
+            DependencyAwareSelectiveHardGateSoftFillNoRedundancyPacker
+        ),
         "dependency_aware_hard_plus_soft_same_docs_random_order": (
             DependencyAwareHardPlusSoftSameDocsRandomOrderPacker
         ),

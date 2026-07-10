@@ -1,0 +1,91 @@
+source_id	source_kind	location	collection	license	title	source_type	document_id	term	api_name
+python_datamodel	url_html	https://docs.python.org/3/reference/datamodel.html	python_docs	PSF-2.0	Python Data Model	technical_doc	python_datamodel		
+python_import	url_html	https://docs.python.org/3/reference/import.html	python_docs	PSF-2.0	Python Import System	technical_doc	python_import	import	
+python_executionmodel	url_html	https://docs.python.org/3/reference/executionmodel.html	python_docs	PSF-2.0	Python Execution Model	technical_doc	python_executionmodel		
+python_expressions	url_html	https://docs.python.org/3/reference/expressions.html	python_docs	PSF-2.0	Python Expressions	technical_doc	python_expressions	expression	
+python_compound	url_html	https://docs.python.org/3/reference/compound_stmts.html	python_docs	PSF-2.0	Python Compound Statements	technical_doc	python_compound	statement	
+python_typing	url_html	https://docs.python.org/3/library/typing.html	python_docs	PSF-2.0	Python typing	api_doc	python_typing	typing	typing.Protocol
+python_asyncio	url_html	https://docs.python.org/3/library/asyncio.html	python_docs	PSF-2.0	Python asyncio	api_doc	python_asyncio	asyncio	asyncio.run
+python_pathlib	url_html	https://docs.python.org/3/library/pathlib.html	python_docs	PSF-2.0	Python pathlib	api_doc	python_pathlib	pathlib	pathlib.Path
+python_dataclasses	url_html	https://docs.python.org/3/library/dataclasses.html	python_docs	PSF-2.0	Python dataclasses	api_doc	python_dataclasses	dataclass	dataclasses.dataclass
+python_unittest	url_html	https://docs.python.org/3/library/unittest.html	python_docs	PSF-2.0	Python unittest	api_doc	python_unittest	unittest	unittest.TestCase
+pytest_getting_started	url_html	https://docs.pytest.org/en/stable/getting-started.html	pytest_docs	MIT	pytest Getting Started	tutorial	pytest_getting_started	pytest	pytest
+pytest_how_to_use	url_html	https://docs.pytest.org/en/stable/how-to/usage.html	pytest_docs	MIT	pytest Usage	tutorial	pytest_how_to_use	pytest	pytest.main
+pytest_fixtures	url_html	https://docs.pytest.org/en/stable/how-to/fixtures.html	pytest_docs	MIT	pytest Fixtures	api_doc	pytest_fixtures	fixture	pytest.fixture
+pytest_parametrize	url_html	https://docs.pytest.org/en/stable/how-to/parametrize.html	pytest_docs	MIT	pytest Parametrize	api_doc	pytest_parametrize	parametrize	pytest.mark.parametrize
+pytest_mark	url_html	https://docs.pytest.org/en/stable/how-to/mark.html	pytest_docs	MIT	pytest Marks	api_doc	pytest_mark	mark	pytest.mark
+pytest_monkeypatch	url_html	https://docs.pytest.org/en/stable/how-to/monkeypatch.html	pytest_docs	MIT	pytest Monkeypatch	api_doc	pytest_monkeypatch	monkeypatch	pytest.MonkeyPatch
+pytest_tmp_path	url_html	https://docs.pytest.org/en/stable/how-to/tmp_path.html	pytest_docs	MIT	pytest tmp_path	api_doc	pytest_tmp_path	tmp_path	tmp_path
+requests_quickstart	url_html	https://requests.readthedocs.io/en/latest/user/quickstart/	requests_docs	Apache-2.0	Requests Quickstart	tutorial	requests_quickstart	requests	requests.get
+requests_advanced	url_html	https://requests.readthedocs.io/en/latest/user/advanced/	requests_docs	Apache-2.0	Requests Advanced Usage	tutorial	requests_advanced	session	requests.Session
+requests_api	url_html	https://requests.readthedocs.io/en/latest/api/	requests_docs	Apache-2.0	Requests API	api_doc	requests_api	requests	requests.Request
+requests_authentication	url_html	https://requests.readthedocs.io/en/latest/user/authentication/	requests_docs	Apache-2.0	Requests Authentication	technical_doc	requests_authentication	auth	requests.auth
+requests_exceptions	url_html	https://requests.readthedocs.io/en/latest/api/#exceptions	requests_docs	Apache-2.0	Requests Exceptions	api_doc	requests_exceptions	exception	requests.exceptions
+fastapi_first_steps	url_html	https://fastapi.tiangolo.com/tutorial/first-steps/	fastapi_docs	MIT	FastAPI First Steps	tutorial	fastapi_first_steps	fastapi	FastAPI
+fastapi_path_params	url_html	https://fastapi.tiangolo.com/tutorial/path-params/	fastapi_docs	MIT	FastAPI Path Parameters	tutorial	fastapi_path_params	path	FastAPI
+fastapi_query_params	url_html	https://fastapi.tiangolo.com/tutorial/query-params/	fastapi_docs	MIT	FastAPI Query Parameters	tutorial	fastapi_query_params	query	FastAPI
+fastapi_request_body	url_html	https://fastapi.tiangolo.com/tutorial/body/	fastapi_docs	MIT	FastAPI Request Body	tutorial	fastapi_request_body	body	FastAPI
+fastapi_dependency_injection	url_html	https://fastapi.tiangolo.com/tutorial/dependencies/	fastapi_docs	MIT	FastAPI Dependencies	api_doc	fastapi_dependency_injection	dependency	Depends
+fastapi_testing	url_html	https://fastapi.tiangolo.com/tutorial/testing/	fastapi_docs	MIT	FastAPI Testing	tutorial	fastapi_testing	test	TestClient
+fastapi_bigger_applications	url_html	https://fastapi.tiangolo.com/tutorial/bigger-applications/	fastapi_docs	MIT	FastAPI Bigger Applications	technical_doc	fastapi_bigger_applications	router	APIRouter
+pydantic_models	url_html	https://docs.pydantic.dev/latest/concepts/models/	pydantic_docs	MIT	Pydantic Models	api_doc	pydantic_models	model	BaseModel
+pydantic_fields	url_html	https://docs.pydantic.dev/latest/concepts/fields/	pydantic_docs	MIT	Pydantic Fields	api_doc	pydantic_fields	field	Field
+pydantic_validators	url_html	https://docs.pydantic.dev/latest/concepts/validators/	pydantic_docs	MIT	Pydantic Validators	api_doc	pydantic_validators	validator	field_validator
+pydantic_config	url_html	https://docs.pydantic.dev/latest/concepts/config/	pydantic_docs	MIT	Pydantic Config	api_doc	pydantic_config	config	ConfigDict
+pydantic_serialization	url_html	https://docs.pydantic.dev/latest/concepts/serialization/	pydantic_docs	MIT	Pydantic Serialization	api_doc	pydantic_serialization	serialization	model_dump
+pydantic_settings	url_html	https://docs.pydantic.dev/latest/concepts/pydantic_settings/	pydantic_docs	MIT	Pydantic Settings	technical_doc	pydantic_settings	settings	BaseSettings
+sqlalchemy_tutorial	url_html	https://docs.sqlalchemy.org/en/20/tutorial/	sqlalchemy_docs	MIT	SQLAlchemy Unified Tutorial	tutorial	sqlalchemy_tutorial	sqlalchemy	create_engine
+sqlalchemy_engine	url_html	https://docs.sqlalchemy.org/en/20/core/engines.html	sqlalchemy_docs	MIT	SQLAlchemy Engine	api_doc	sqlalchemy_engine	engine	create_engine
+sqlalchemy_select	url_html	https://docs.sqlalchemy.org/en/20/tutorial/data_select.html	sqlalchemy_docs	MIT	SQLAlchemy Select	tutorial	sqlalchemy_select	select	select
+sqlalchemy_orm_quickstart	url_html	https://docs.sqlalchemy.org/en/20/orm/quickstart.html	sqlalchemy_docs	MIT	SQLAlchemy ORM Quickstart	tutorial	sqlalchemy_orm_quickstart	orm	Session
+sqlalchemy_session	url_html	https://docs.sqlalchemy.org/en/20/orm/session.html	sqlalchemy_docs	MIT	SQLAlchemy Session	api_doc	sqlalchemy_session	session	Session
+sqlalchemy_relationship	url_html	https://docs.sqlalchemy.org/en/20/orm/basic_relationships.html	sqlalchemy_docs	MIT	SQLAlchemy Relationships	api_doc	sqlalchemy_relationship	relationship	relationship
+pytorch_tensor	url_html	https://docs.pytorch.org/docs/stable/tensors.html	pytorch_docs	BSD-3-Clause	PyTorch Tensor API	api_doc	pytorch_tensor	tensor	torch.Tensor
+pytorch_autograd	url_html	https://docs.pytorch.org/tutorials/beginner/blitz/autograd_tutorial.html	pytorch_docs	BSD-3-Clause	PyTorch Autograd Tutorial	tutorial	pytorch_autograd	autograd	torch.autograd
+pytorch_nn	url_html	https://docs.pytorch.org/docs/stable/nn.html	pytorch_docs	BSD-3-Clause	PyTorch Neural Network API	api_doc	pytorch_nn	nn	torch.nn.Module
+pytorch_optim	url_html	https://docs.pytorch.org/docs/stable/optim.html	pytorch_docs	BSD-3-Clause	PyTorch Optim API	api_doc	pytorch_optim	optim	torch.optim.Optimizer
+pytorch_data	url_html	https://docs.pytorch.org/docs/stable/data.html	pytorch_docs	BSD-3-Clause	PyTorch Data Loading	api_doc	pytorch_data	dataloader	DataLoader
+pytorch_saving	url_html	https://docs.pytorch.org/tutorials/beginner/saving_loading_models.html	pytorch_docs	BSD-3-Clause	PyTorch Saving Loading	tutorial	pytorch_saving	state_dict	torch.save
+transformers_quicktour	url_html	https://huggingface.co/docs/transformers/quicktour	transformers_docs	Apache-2.0	Transformers Quicktour	tutorial	transformers_quicktour	transformers	pipeline
+transformers_models	url_html	https://huggingface.co/docs/transformers/main_classes/model	transformers_docs	Apache-2.0	Transformers Model Classes	api_doc	transformers_models	model	PreTrainedModel
+transformers_tokenizer	url_html	https://huggingface.co/docs/transformers/main_classes/tokenizer	transformers_docs	Apache-2.0	Transformers Tokenizer Classes	api_doc	transformers_tokenizer	tokenizer	PreTrainedTokenizer
+transformers_trainer	url_html	https://huggingface.co/docs/transformers/main_classes/trainer	transformers_docs	Apache-2.0	Transformers Trainer	api_doc	transformers_trainer	trainer	Trainer
+transformers_generation	url_html	https://huggingface.co/docs/transformers/main_classes/text_generation	transformers_docs	Apache-2.0	Transformers Text Generation	api_doc	transformers_generation	generation	generate
+transformers_peft	url_html	https://huggingface.co/docs/transformers/peft	transformers_docs	Apache-2.0	Transformers PEFT	tutorial	transformers_peft	peft	PEFT
+httpx_quickstart	url_html	https://www.python-httpx.org/quickstart/	httpx_docs	BSD-3-Clause	HTTPX Quickstart	tutorial	httpx_quickstart	httpx	httpx.get
+httpx_advanced_clients	url_html	https://www.python-httpx.org/advanced/clients/	httpx_docs	BSD-3-Clause	HTTPX Clients	api_doc	httpx_advanced_clients	client	httpx.Client
+httpx_async	url_html	https://www.python-httpx.org/async/	httpx_docs	BSD-3-Clause	HTTPX Async Support	api_doc	httpx_async	async	httpx.AsyncClient
+httpx_timeouts	url_html	https://www.python-httpx.org/advanced/timeouts/	httpx_docs	BSD-3-Clause	HTTPX Timeouts	technical_doc	httpx_timeouts	timeout	httpx.Timeout
+httpx_testing	url_html	https://www.python-httpx.org/advanced/transports/	httpx_docs	BSD-3-Clause	HTTPX Transports	api_doc	httpx_testing	transport	httpx.MockTransport
+uvicorn_settings	url_html	https://www.uvicorn.org/settings/	uvicorn_docs	BSD-3-Clause	Uvicorn Settings	technical_doc	uvicorn_settings	settings	uvicorn.run
+uvicorn_deployment	url_html	https://www.uvicorn.org/deployment/	uvicorn_docs	BSD-3-Clause	Uvicorn Deployment	tutorial	uvicorn_deployment	deploy	uvicorn
+uvicorn_server_behavior	url_html	https://www.uvicorn.org/server-behavior/	uvicorn_docs	BSD-3-Clause	Uvicorn Server Behavior	technical_doc	uvicorn_server_behavior	server	uvicorn.Server
+uvicorn_concepts	url_html	https://www.uvicorn.org/concepts/	uvicorn_docs	BSD-3-Clause	Uvicorn Concepts	technical_doc	uvicorn_concepts	asgi	ASGI
+black_usage	url_html	https://black.readthedocs.io/en/stable/usage_and_configuration/the_basics.html	black_docs	MIT	Black Usage	tutorial	black_usage	black	black
+black_configuration	url_html	https://black.readthedocs.io/en/stable/usage_and_configuration/the_basics.html#configuration-format	black_docs	MIT	Black Configuration	technical_doc	black_configuration	config	pyproject.toml
+black_style	url_html	https://black.readthedocs.io/en/stable/the_black_code_style/current_style.html	black_docs	MIT	Black Code Style	technical_doc	black_style	style	black
+black_integrations	url_html	https://black.readthedocs.io/en/stable/integrations/index.html	black_docs	MIT	Black Integrations	technical_doc	black_integrations	integration	black
+packaging_version	url_html	https://packaging.pypa.io/en/stable/version.html	packaging_docs	Apache-2.0	Packaging Version API	api_doc	packaging_version	version	packaging.version.Version
+packaging_specifiers	url_html	https://packaging.pypa.io/en/stable/specifiers.html	packaging_docs	Apache-2.0	Packaging Specifiers API	api_doc	packaging_specifiers	specifier	packaging.specifiers.SpecifierSet
+packaging_markers	url_html	https://packaging.pypa.io/en/stable/markers.html	packaging_docs	Apache-2.0	Packaging Markers API	api_doc	packaging_markers	marker	packaging.markers.Marker
+packaging_requirements	url_html	https://packaging.pypa.io/en/stable/requirements.html	packaging_docs	Apache-2.0	Packaging Requirements API	api_doc	packaging_requirements	requirement	packaging.requirements.Requirement
+packaging_tags	url_html	https://packaging.pypa.io/en/stable/tags.html	packaging_docs	Apache-2.0	Packaging Tags API	api_doc	packaging_tags	tag	packaging.tags.Tag
+click_quickstart	url_html	https://click.palletsprojects.com/en/stable/quickstart/	click_docs	BSD-3-Clause	Click Quickstart	tutorial	click_quickstart	click	click.command
+click_options	url_html	https://click.palletsprojects.com/en/stable/options/	click_docs	BSD-3-Clause	Click Options	api_doc	click_options	option	click.option
+click_commands	url_html	https://click.palletsprojects.com/en/stable/commands/	click_docs	BSD-3-Clause	Click Commands	api_doc	click_commands	command	click.Group
+click_testing	url_html	https://click.palletsprojects.com/en/stable/testing/	click_docs	BSD-3-Clause	Click Testing	api_doc	click_testing	test	CliRunner
+typer_tutorial	url_html	https://typer.tiangolo.com/tutorial/	typer_docs	MIT	Typer Tutorial	tutorial	typer_tutorial	typer	Typer
+typer_commands	url_html	https://typer.tiangolo.com/tutorial/commands/	typer_docs	MIT	Typer Commands	api_doc	typer_commands	command	Typer
+typer_options	url_html	https://typer.tiangolo.com/tutorial/options/	typer_docs	MIT	Typer Options	api_doc	typer_options	option	Option
+sphinx_quickstart	url_html	https://www.sphinx-doc.org/en/master/usage/quickstart.html	sphinx_docs	BSD-2-Clause	Sphinx Quickstart	tutorial	sphinx_quickstart	sphinx	sphinx-quickstart
+sphinx_conf	url_html	https://www.sphinx-doc.org/en/master/usage/configuration.html	sphinx_docs	BSD-2-Clause	Sphinx Configuration	technical_doc	sphinx_conf	config	conf.py
+sphinx_directives	url_html	https://www.sphinx-doc.org/en/master/usage/restructuredtext/directives.html	sphinx_docs	BSD-2-Clause	Sphinx Directives	api_doc	sphinx_directives	directive	sphinx
+mkdocs_getting_started	url_html	https://www.mkdocs.org/getting-started/	mkdocs_docs	BSD-2-Clause	MkDocs Getting Started	tutorial	mkdocs_getting_started	mkdocs	mkdocs
+mkdocs_configuration	url_html	https://www.mkdocs.org/user-guide/configuration/	mkdocs_docs	BSD-2-Clause	MkDocs Configuration	technical_doc	mkdocs_configuration	config	mkdocs.yml
+mkdocs_writing_docs	url_html	https://www.mkdocs.org/user-guide/writing-your-docs/	mkdocs_docs	BSD-2-Clause	MkDocs Writing Docs	tutorial	mkdocs_writing_docs	markdown	mkdocs
+sqlmodel_tutorial	url_html	https://sqlmodel.tiangolo.com/tutorial/	sqlmodel_docs	MIT	SQLModel Tutorial	tutorial	sqlmodel_tutorial	sqlmodel	SQLModel
+sqlmodel_create_db	url_html	https://sqlmodel.tiangolo.com/tutorial/create-db-and-table/	sqlmodel_docs	MIT	SQLModel Create DB	tutorial	sqlmodel_create_db	table	SQLModel
+sqlmodel_select	url_html	https://sqlmodel.tiangolo.com/tutorial/select/	sqlmodel_docs	MIT	SQLModel Select	tutorial	sqlmodel_select	select	Session
+rich_console	url_html	https://rich.readthedocs.io/en/stable/console.html	rich_docs	MIT	Rich Console	api_doc	rich_console	console	Console
+rich_tables	url_html	https://rich.readthedocs.io/en/stable/tables.html	rich_docs	MIT	Rich Tables	api_doc	rich_tables	table	Table
+rich_logging	url_html	https://rich.readthedocs.io/en/stable/logging.html	rich_docs	MIT	Rich Logging	tutorial	rich_logging	logging	RichHandler

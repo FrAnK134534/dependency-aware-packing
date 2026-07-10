@@ -303,6 +303,180 @@ def test_hard_plus_soft_packers_use_soft_rule_edges(tmp_path) -> None:
     )
 
 
+def test_soft_structure_only_requires_gate_metadata(tmp_path) -> None:
+    docs = [
+        Document("repo:a.py", "class Model: pass", {"repo": "repo", "path": "src/a.py"}),
+        Document("repo:b.py", "Model usage", {"repo": "repo", "path": "examples/b.py"}),
+        Document("repo:c.py", "pure lexical model usage", {"repo": "repo", "path": "other/c.py"}),
+    ]
+    edge_path = tmp_path / "soft_edges.jsonl"
+    write_dependency_edges(
+        edge_path,
+        [
+            DependencyEdge(
+                "repo:a.py",
+                "repo:b.py",
+                "soft_rule_dependency",
+                0.6,
+                {
+                    "labels": ["soft_rule_dependency"],
+                    "soft_weight": 0.6,
+                    "soft_gate_hits": ["shared_symbol_score"],
+                    "soft_features": [
+                        {
+                            "shared_symbol_score": 1.0,
+                            "path_module_score": 0.0,
+                            "role_transition_prior": 0.0,
+                            "section_or_file_proximity": 0.0,
+                            "redundancy_penalty": 0.0,
+                        }
+                    ],
+                },
+            ),
+            DependencyEdge(
+                "repo:a.py",
+                "repo:c.py",
+                "soft_rule_dependency",
+                0.9,
+                {
+                    "labels": ["soft_rule_dependency"],
+                    "soft_weight": 0.9,
+                    "soft_gate_hits": [],
+                    "soft_features": {
+                        "bm25_score": 1.0,
+                        "tfidf_score": 1.0,
+                        "redundancy_penalty": 0.0,
+                    },
+                },
+            ),
+        ],
+    )
+
+    samples = build_packer(
+        PackingConfig(
+            method="dependency_aware_soft_structure_only",
+            max_tokens=512,
+            dependency_edges_path=str(edge_path),
+        )
+    ).pack(docs)
+
+    assert {"repo:a.py", "repo:b.py"}.issubset(set(samples[0].docids))
+    assert "repo:c.py" not in samples[0].docids
+
+
+def test_hard_gate_semantic_fill_uses_semantic_fill_after_hard_edges(tmp_path) -> None:
+    docs = [
+        Document("repo:src/model.py", "class Model: pass", {"repo": "repo", "path": "src/model.py"}),
+        Document(
+            "repo:tests/test_model.py",
+            "from model import Model\ndef test_model(): assert Model()",
+            {"repo": "repo", "path": "tests/test_model.py"},
+        ),
+        Document(
+            "repo:docs/model.md",
+            "Model API usage guide with Model examples",
+            {"repo": "repo", "path": "docs/model.md"},
+        ),
+    ]
+    edge_path = tmp_path / "hard_edges.jsonl"
+    write_dependency_edges(
+        edge_path,
+        [
+            DependencyEdge(
+                "repo:src/model.py",
+                "repo:tests/test_model.py",
+                "import_relation",
+                1.0,
+                {"labels": ["import_relation"]},
+            ),
+        ],
+    )
+
+    samples = build_packer(
+        PackingConfig(
+            method="dependency_aware_hard_gate_semantic_fill",
+            max_tokens=512,
+            dependency_edges_path=str(edge_path),
+            min_similarity_score=0.01,
+        )
+    ).pack(docs)
+
+    assert {
+        "repo:src/model.py",
+        "repo:tests/test_model.py",
+        "repo:docs/model.md",
+    }.issubset(set(samples[0].docids))
+
+
+def test_selective_hard_gate_soft_fill_filters_redundant_candidates(tmp_path) -> None:
+    docs = [
+        Document(
+            "repo:a.md",
+            "alpha beta gamma delta epsilon zeta eta theta",
+            {"repo": "repo", "path": "docs/a.md"},
+        ),
+        Document(
+            "repo:b.md",
+            "implementation behavior validation scenario",
+            {"repo": "repo", "path": "docs/b.md"},
+        ),
+        Document(
+            "repo:dup.md",
+            "alpha beta gamma delta epsilon zeta eta theta",
+            {"repo": "repo", "path": "docs/dup.md"},
+        ),
+    ]
+    edge_path = tmp_path / "hard_soft_edges.jsonl"
+    write_dependency_edges(
+        edge_path,
+        [
+            DependencyEdge(
+                "repo:a.md",
+                "repo:b.md",
+                "soft_rule_dependency",
+                0.6,
+                {
+                    "labels": ["soft_rule_dependency"],
+                    "soft_weight": 0.6,
+                    "soft_gate_hits": ["shared_symbol_score"],
+                    "soft_features": [{"shared_symbol_score": 0.8, "redundancy_penalty": 0.0}],
+                },
+            ),
+            DependencyEdge(
+                "repo:a.md",
+                "repo:dup.md",
+                "soft_rule_dependency",
+                0.9,
+                {
+                    "labels": ["soft_rule_dependency"],
+                    "soft_weight": 0.9,
+                    "soft_gate_hits": ["shared_symbol_score"],
+                    "soft_features": [{"shared_symbol_score": 0.9, "redundancy_penalty": 1.0}],
+                },
+            ),
+        ],
+    )
+
+    selective = build_packer(
+        PackingConfig(
+            method="dependency_aware_selective_hard_gate_soft_fill",
+            max_tokens=512,
+            dependency_edges_path=str(edge_path),
+        )
+    ).pack(docs)
+    no_redundancy = build_packer(
+        PackingConfig(
+            method="dependency_aware_selective_hard_gate_soft_fill_no_redundancy",
+            max_tokens=512,
+            dependency_edges_path=str(edge_path),
+        )
+    ).pack(docs)
+
+    assert "repo:b.md" in selective[0].docids
+    assert "repo:dup.md" not in selective[0].docids
+    assert "repo:dup.md" in no_redundancy[0].docids
+
+
 def test_hard_plus_soft_order_ablations_keep_same_doc_sets(tmp_path) -> None:
     docs = [
         Document("repo:a.py", "def a(): return 1", {"repo": "repo", "path": "a.py"}),

@@ -32,7 +32,7 @@ python packing_strategies/scripts/run_packing_matrix.py \
   --input data_pipeline/examples/code_docs.jsonl \
   --edges artifacts/local/outputs/example_hard_soft_edges.jsonl \
   --output-dir artifacts/local/outputs/example_packed \
-  --methods same_repo,bm25,semantic,dependency_aware_hard_gate_soft_fill \
+  --methods same_repo,bm25,semantic,dependency_aware_hard_gate_semantic_fill,dependency_aware_hard_gate_soft_fill,dependency_aware_selective_hard_gate_soft_fill \
   --max-tokens 512 \
   --summary artifacts/local/outputs/example_packed/summary.csv
 ```

@@ -551,21 +551,27 @@ packed sample 例子：
 ```text
 dependency_aware_high_precision_hard_only
 dependency_aware_soft_rule_only
+dependency_aware_soft_structure_only
 dependency_aware_hard_plus_soft_rule
+dependency_aware_hard_gate_semantic_fill
 dependency_aware_hard_gate_soft_fill
+dependency_aware_hard_gate_soft_fill_no_redundancy
+dependency_aware_selective_hard_gate_soft_fill
+dependency_aware_selective_hard_gate_soft_fill_no_redundancy
 dependency_aware_hard_plus_soft_same_docs_random_order
 dependency_aware_hard_plus_soft_same_docs_reverse_order
 ```
 
-窗口选取流程，以 `dependency_aware_hard_gate_soft_fill` 为例：
+窗口选取流程，以 `dependency_aware_selective_hard_gate_soft_fill` 为例：
 
 ```text
 1. 从剩余 documents 中选 anchor。
 2. 在同 repo / collection 内找 anchor 相关 hard dependency 文档。
 3. hard 文档加入窗口，形成高置信 skeleton。
 4. 再找 soft dependency 文档，补充没有显式边但规则上相关的上下文。
-5. 如果窗口还不够满，用 token-fit 在同组内补齐。
-6. 输出时保持依赖源尽量在依赖目标前面。
+5. 每个候选必须有足够 dependency gain，且默认不能与已有窗口内容过度重复。
+6. 如果窗口还不够满，用 selective token-fit 在同组内补齐。
+7. 输出时保持依赖源尽量在依赖目标前面。
 ```
 
 常见误解：
@@ -728,6 +734,23 @@ FETCH_URLS=1 bash data_pipeline/scripts/build_mixed_hard_soft_dataset_pipeline.s
   mixed_repo_tech_web_v1
 ```
 
+v2 大规模数据集：
+
+```bash
+bash data_pipeline/scripts/build_repo_main_v2_large.sh
+
+bash data_pipeline/scripts/build_mixed_repo_tech_web_v2.sh
+```
+
+v2 会额外输出：
+
+```text
+data_pipeline/processed/repo_main_v2_large/DATASET_QUALITY.md
+data_pipeline/processed/mixed_repo_tech_web_v2/DATASET_QUALITY.md
+```
+
+`DATASET_QUALITY.md` 用来快速检查文档数量、repo/collection 数量、source type 分布、hard/soft edge 数量、relation 分布和 split group 是否泄漏。
+
 packing matrix：
 
 ```bash
@@ -735,7 +758,7 @@ python packing_strategies/scripts/run_packing_matrix.py \
   --input data_pipeline/processed/repo_main_v1/splits/validation_docs.jsonl \
   --edges data_pipeline/processed/repo_main_v1/splits/validation_edges.jsonl \
   --output-dir artifacts/local/outputs/hard_soft_repo_main_v1/validation_8192 \
-  --methods same_repo,bm25,semantic,datasculpt_lite,dependency_aware_high_precision_hard_only,dependency_aware_soft_rule_only,dependency_aware_hard_plus_soft_rule,dependency_aware_hard_gate_soft_fill,dependency_aware_hard_plus_soft_same_docs_random_order,dependency_aware_hard_plus_soft_same_docs_reverse_order \
+  --methods same_repo,bm25,semantic,datasculpt_lite,dependency_aware_high_precision_hard_only,dependency_aware_soft_rule_only,dependency_aware_soft_structure_only,dependency_aware_hard_plus_soft_rule,dependency_aware_hard_gate_semantic_fill,dependency_aware_hard_gate_soft_fill,dependency_aware_hard_gate_soft_fill_no_redundancy,dependency_aware_selective_hard_gate_soft_fill,dependency_aware_selective_hard_gate_soft_fill_no_redundancy,dependency_aware_hard_plus_soft_same_docs_random_order,dependency_aware_hard_plus_soft_same_docs_reverse_order \
   --max-tokens 8192 \
   --tokenizer simple \
   --summary artifacts/local/outputs/hard_soft_repo_main_v1/validation_8192/summary.csv

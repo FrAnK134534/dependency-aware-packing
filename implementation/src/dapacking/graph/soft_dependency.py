@@ -14,6 +14,12 @@ from dapacking.utils.tokenization import tokenize
 
 
 SOFT_RULE_LABEL = "soft_rule_dependency"
+DEFAULT_STRUCTURE_GATE_THRESHOLDS = {
+    "shared_symbol_score": 0.05,
+    "path_module_score": 0.05,
+    "role_transition_prior": 0.50,
+    "section_or_file_proximity": 0.35,
+}
 
 
 @dataclass(frozen=True)
@@ -31,6 +37,8 @@ class SoftDependencyConfig:
     candidate_scan_limit: int = 320
     same_group_only: bool = True
     require_positive_channels: int = 2
+    require_structure_gate: bool = True
+    structure_gate_thresholds: dict[str, float] | None = None
 
     @classmethod
     def from_mapping(cls, values: dict[str, object] | None) -> "SoftDependencyConfig":
@@ -133,10 +141,13 @@ def _group_soft_edges(
             )
             if positive_channels < config.require_positive_channels:
                 continue
+            gate_hits = _structure_gate_hits(features, config)
+            if config.require_structure_gate and not gate_hits:
+                continue
             score = _soft_score(features, config)
             if score < config.min_soft_score:
                 continue
-            ranked.append((score, source, features))
+            ranked.append((score, source, features | {"structure_gate_count": float(len(gate_hits))}))
 
         ranked.sort(key=lambda item: item[0], reverse=True)
         if config.candidate_pool_size > 0:
@@ -145,7 +156,8 @@ def _group_soft_edges(
             ranked = ranked[: config.top_k_per_target]
 
         for score, source, features in ranked:
-            edges.append(_make_soft_edge(source, target, score, features))
+            gate_hits = _structure_gate_hits(features, config)
+            edges.append(_make_soft_edge(source, target, score, features, gate_hits))
 
     return edges
 
@@ -222,11 +234,24 @@ def _soft_score(features: dict[str, float], config: SoftDependencyConfig) -> flo
     return round(max(0.0, min(1.0, raw / max(config.positive_weight_sum, 1e-12))), 6)
 
 
+def _structure_gate_hits(
+    features: dict[str, float],
+    config: SoftDependencyConfig,
+) -> list[str]:
+    thresholds = config.structure_gate_thresholds or DEFAULT_STRUCTURE_GATE_THRESHOLDS
+    return [
+        feature
+        for feature, threshold in thresholds.items()
+        if features.get(feature, 0.0) >= float(threshold)
+    ]
+
+
 def _make_soft_edge(
     source: Document,
     target: Document,
     score: float,
     features: dict[str, float],
+    gate_hits: list[str],
 ) -> DependencyEdge:
     return DependencyEdge(
         source_docid=source.docid,
@@ -244,6 +269,8 @@ def _make_soft_edge(
             "target_url": target.metadata.get("url", ""),
             "labels": [SOFT_RULE_LABEL],
             "soft_features": {key: round(value, 6) for key, value in features.items()},
+            "soft_gate_hits": gate_hits,
+            "structure_gated": bool(gate_hits),
         },
     )
 

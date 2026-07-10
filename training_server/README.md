@@ -23,14 +23,16 @@ validation loss
 ## 主要文件
 
 ```text
-server_ready_handoff.md
-server_deployment_plan.md
-server_training_handoff.md
-training_control_checklist.md
+server_ready_handoff.md          当前唯一服务器交付与执行入口
+training_control_checklist.md    固定训练变量和运行前检查
+scripts/README.md                训练脚本职责与参数说明
 configs/training/*.yaml
 scripts/run_7b_8k_qlora.sh
 scripts/train_causal_lm_qlora.py
 ```
+
+旧的 deployment plan、training handoff 和 v1 freeze protocol 已移动到
+`archive/`。服务器执行时以 `server_ready_handoff.md` 为准。
 
 ## 常用命令
 

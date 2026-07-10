@@ -1,11 +1,11 @@
-# Hard-Soft Dependency-Aware Packing Experiment Design
+# Typed Graph-Gated Dependency Subgraph Packing Experiment Design
 
 本文件是当前项目的核心实验设计入口。它描述论文主线、方法定义、数据集构建、packing 方法矩阵、指标体系、本地服务器前实验和后续 8 卡训练计划。
 
 当前项目主线是：
 
 ```text
-Hard-Soft Dependency-Aware Packing
+Typed Dependency Graph -> Structure-Gated Soft Dependency -> Selective Subgraph Packing -> Order-Aware Linearization
 ```
 
 核心问题是：
@@ -21,6 +21,7 @@ Hard-Soft Dependency-Aware Packing
 代码仓库仍是主实验场景。
 网页、技术文档、PDF、Markdown、HTML、普通文本作为 mixed generalization 数据流。
 soft dependency 第一版完全 rule-based，不使用 base model forward pass 构图。
+soft dependency 默认采用 structure gate：BM25 / TF-IDF 只能加分，不能单独建边。
 loss(B alone) - loss(A + B) 只作为训练后 context-gain 验证指标。
 当前不恢复人工 edge review / relation reliability 流程。
 服务器训练和最终 benchmark 结果尚未完成，不能提前写成结论。
@@ -269,6 +270,8 @@ w_soft(A -> B)
 - theta7 * redundancy_penalty(A, B)
 )
 ```
+
+默认实现还有一个重要限制：soft edge 必须命中至少一种结构门控信号，才会被保留下来。结构门控包括共享符号、路径/模块关系、明确角色转移、足够强的 section/file proximity 等。BM25 和 TF-IDF 只负责给已经通过结构门控的候选加权排序，不能单独让两个文档形成 dependency。
 
 各项含义如下。
 
@@ -530,6 +533,8 @@ url_html
 ```text
 data_pipeline/configs/datasets/tech_web_seed_manifest.tsv
 data_pipeline/configs/datasets/mixed_repo_tech_web_v1.yaml
+data_pipeline/configs/datasets/tech_web_large_manifest.tsv
+data_pipeline/configs/datasets/mixed_repo_tech_web_v2.yaml
 ```
 
 一键 pipeline：
@@ -555,6 +560,23 @@ external manifest
 ```
 
 mixed 数据用于证明方法不是只能作用在代码文件上，但第一版论文主结论仍应锚定 repo-main。
+
+### 8.2.1 v2 数据集角色
+
+当前数据集分为三个层次：
+
+```text
+repo_main_v1
+  已完成的基准版本，用于调试、回溯和小规模实验。
+
+repo_main_v2_large
+  后续正式主实验版本，目标 150-200 个 Python repo。
+
+mixed_repo_tech_web_v2
+  泛化版本，在 repo_main_v2_large 上加入技术文档、API 文档和教程网页。
+```
+
+v2 的目标不是简单扩大文本量，而是增加能产生 dependency 的材料类型：source、test、docs、readme、config、example、script、api_doc、tutorial、technical_doc。`repo_main_v2_large` 承担论文主结论，`mixed_repo_tech_web_v2` 用来证明方法可以迁移到代码仓库之外的技术材料组织。
 
 ### 8.3 Split 原则
 
@@ -630,11 +652,26 @@ dependency_aware_high_precision_hard_only:
 dependency_aware_soft_rule_only:
   只使用 rule-based soft dependency。
 
+dependency_aware_soft_structure_only:
+  只使用 soft edge 中的结构特征，不使用 BM25 / TF-IDF 分数。
+
 dependency_aware_hard_plus_soft_rule:
   hard 和 soft 一起参与 scoring。
 
+dependency_aware_hard_gate_semantic_fill:
+  hard skeleton -> pure semantic fill -> token-fit filler。它是证明 soft dependency 不只是 semantic fill 的关键对照。
+
 dependency_aware_hard_gate_soft_fill:
-  hard skeleton -> soft expansion -> token-fit filler。
+  hard skeleton -> structure-gated soft expansion -> token-fit filler。
+
+dependency_aware_hard_gate_soft_fill_no_redundancy:
+  和 hard_gate_soft_fill 相同，但关闭 redundancy penalty，用来验证去重约束是否真的有帮助。
+
+dependency_aware_selective_hard_gate_soft_fill:
+  hard skeleton -> structure-gated soft expansion -> selective token-fit。候选必须有足够 dependency gain，并默认过滤高冗余文档。
+
+dependency_aware_selective_hard_gate_soft_fill_no_redundancy:
+  selective 版本的 no-redundancy 消融，用来区分“选择性阈值”和“冗余过滤”分别带来的影响。
 ```
 
 ### 9.3 顺序消融
@@ -760,7 +797,7 @@ python packing_strategies/scripts/run_packing_matrix.py \
   --input data_pipeline/examples/code_docs.jsonl \
   --edges artifacts/local/outputs/hard_soft_smoke/hard_soft_edges.jsonl \
   --output-dir artifacts/local/outputs/hard_soft_smoke/packed \
-  --methods same_repo,bm25,semantic,datasculpt_lite,dependency_aware_high_precision_hard_only,dependency_aware_soft_rule_only,dependency_aware_hard_plus_soft_rule,dependency_aware_hard_gate_soft_fill,dependency_aware_hard_plus_soft_same_docs_random_order,dependency_aware_hard_plus_soft_same_docs_reverse_order \
+  --methods same_repo,bm25,semantic,datasculpt_lite,dependency_aware_high_precision_hard_only,dependency_aware_soft_rule_only,dependency_aware_soft_structure_only,dependency_aware_hard_plus_soft_rule,dependency_aware_hard_gate_semantic_fill,dependency_aware_hard_gate_soft_fill,dependency_aware_hard_gate_soft_fill_no_redundancy,dependency_aware_selective_hard_gate_soft_fill,dependency_aware_selective_hard_gate_soft_fill_no_redundancy,dependency_aware_hard_plus_soft_same_docs_random_order,dependency_aware_hard_plus_soft_same_docs_reverse_order \
   --max-tokens 512 \
   --tokenizer simple \
   --summary artifacts/local/outputs/hard_soft_smoke/packed/summary.csv

@@ -45,14 +45,21 @@ def test_build_soft_dependency_edges_uses_rule_features() -> None:
     assert matching[0].relation == SOFT_RULE_LABEL
     assert matching[0].metadata["labels"] == [SOFT_RULE_LABEL]
     assert matching[0].metadata["soft_features"]["shared_symbol_score"] > 0
+    assert matching[0].metadata["structure_gated"] is True
+    assert matching[0].metadata["soft_gate_hits"]
 
 
 def test_soft_dependency_respects_top_k_per_target() -> None:
     docs = [
         Document(
             f"repo:doc{i}.md",
-            f"shared optimizer trainer token {i}",
-            {"repo": "repo", "path": f"doc{i}.md", "source_type": "technical_doc"},
+            f"Trainer.fit optimizer trainer token {i}",
+            {
+                "repo": "repo",
+                "path": f"docs/trainer_{i}.md",
+                "source_type": "technical_doc",
+                "api_name": "Trainer.fit",
+            },
         )
         for i in range(5)
     ]
@@ -65,4 +72,41 @@ def test_soft_dependency_respects_top_k_per_target() -> None:
     counts_by_target: dict[str, int] = {}
     for edge in edges:
         counts_by_target[edge.target_docid] = counts_by_target.get(edge.target_docid, 0) + 1
+    assert edges
     assert all(count <= 1 for count in counts_by_target.values())
+
+
+def test_soft_dependency_requires_structure_gate_by_default() -> None:
+    docs = [
+        Document(
+            "repo:a.md",
+            "optimizer scheduler gradient checkpoint batch token shared repeated",
+            {"repo": "repo", "path": "alpha/a.md", "source_type": "text_section"},
+        ),
+        Document(
+            "other:b.md",
+            "optimizer scheduler gradient checkpoint batch token shared repeated",
+            {"repo": "other", "path": "beta/b.md", "source_type": "text_section"},
+        ),
+    ]
+
+    gated_edges = build_soft_dependency_edges(
+        docs,
+        SoftDependencyConfig(
+            min_soft_score=0.01,
+            require_positive_channels=1,
+            same_group_only=False,
+        ),
+    )
+    ungated_edges = build_soft_dependency_edges(
+        docs,
+        SoftDependencyConfig(
+            min_soft_score=0.01,
+            require_positive_channels=1,
+            require_structure_gate=False,
+            same_group_only=False,
+        ),
+    )
+
+    assert gated_edges == []
+    assert ungated_edges

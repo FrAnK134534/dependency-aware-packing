@@ -24,8 +24,13 @@ packing_methods:
   - dependency_aware_high_precision_same_docs_reverse_order
   - dependency_aware_hard_only
   - dependency_aware_soft_rule_only
+  - dependency_aware_soft_structure_only
   - dependency_aware_hard_plus_soft_rule
+  - dependency_aware_hard_gate_semantic_fill
   - dependency_aware_hard_gate_soft_fill
+  - dependency_aware_hard_gate_soft_fill_no_redundancy
+  - dependency_aware_selective_hard_gate_soft_fill
+  - dependency_aware_selective_hard_gate_soft_fill_no_redundancy
   - dependency_aware_hard_plus_soft_same_docs_random_order
   - dependency_aware_hard_plus_soft_same_docs_reverse_order
 
@@ -66,7 +71,10 @@ comparison_sets:
     - semantic
     - datasculpt_original
     - dependency_aware_high_precision_hard_only
+    - dependency_aware_hard_gate_semantic_fill
+    - dependency_aware_soft_structure_only
     - dependency_aware_hard_gate_soft_fill
+    - dependency_aware_selective_hard_gate_soft_fill
     - dependency_aware_hard_plus_soft_same_docs_random_order
     - dependency_aware_hard_plus_soft_same_docs_reverse_order
 

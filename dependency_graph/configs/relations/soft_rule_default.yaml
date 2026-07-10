@@ -18,3 +18,9 @@ candidate_pool_size: 120
 candidate_scan_limit: 320
 same_group_only: true
 require_positive_channels: 2
+require_structure_gate: true
+structure_gate_thresholds:
+  shared_symbol_score: 0.05
+  path_module_score: 0.05
+  role_transition_prior: 0.50
+  section_or_file_proximity: 0.35

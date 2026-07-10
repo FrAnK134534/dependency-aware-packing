@@ -36,10 +36,23 @@ utils/
 
 ## Current Main Method
 
-The current main thesis method is implemented in `packing/packers.py` as:
+The current main thesis method family is implemented in `packing/packers.py` as:
 
 ```text
 dependency_aware_hard_gate_soft_fill
+dependency_aware_selective_hard_gate_soft_fill
+```
+
+`dependency_aware_hard_gate_soft_fill` is the base hard-skeleton + structure-gated
+soft-fill method. `dependency_aware_selective_hard_gate_soft_fill` adds low-cost
+selective gates: candidates need enough dependency gain and are filtered when
+they are too redundant.
+
+Redundancy ablations:
+
+```text
+dependency_aware_hard_gate_soft_fill_no_redundancy
+dependency_aware_selective_hard_gate_soft_fill_no_redundancy
 ```
 
 Its relation set is configured by:

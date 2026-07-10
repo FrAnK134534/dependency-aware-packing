@@ -20,7 +20,9 @@ packing_methods:
     - datasculpt_lite
     - dependency_aware_high_precision_hard_only
     - dependency_aware_hard_then_weak_then_token_fit
+    - dependency_aware_hard_gate_semantic_fill
     - dependency_aware_hard_gate_soft_fill
+    - dependency_aware_selective_hard_gate_soft_fill
   ablations:
     - random
     - length_aware
@@ -29,7 +31,10 @@ packing_methods:
     - dependency_aware_high_precision_same_docs_reverse_order
     - dependency_aware_hard_only
     - dependency_aware_soft_rule_only
+    - dependency_aware_soft_structure_only
     - dependency_aware_hard_plus_soft_rule
+    - dependency_aware_hard_gate_soft_fill_no_redundancy
+    - dependency_aware_selective_hard_gate_soft_fill_no_redundancy
     - dependency_aware_hard_plus_soft_same_docs_random_order
     - dependency_aware_hard_plus_soft_same_docs_reverse_order
 

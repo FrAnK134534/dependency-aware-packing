@@ -42,6 +42,32 @@ src/dapacking/utils/
   tokenization.py     tokenizer 计数和截断
 ```
 
+## 当前主方法
+
+```text
+dependency_aware_hard_gate_soft_fill
+dependency_aware_selective_hard_gate_soft_fill
+```
+
+前者按照 high-precision hard core、structure-gated soft fill、token-fit
+构建窗口；后者增加 dependency threshold 和 redundancy gate。
+
+关键消融包括：
+
+```text
+dependency_aware_hard_gate_soft_fill_no_redundancy
+dependency_aware_selective_hard_gate_soft_fill_no_redundancy
+dependency_aware_hard_plus_soft_same_docs_random_order
+dependency_aware_hard_plus_soft_same_docs_reverse_order
+```
+
+## 开发约束
+
+- 命令行脚本只负责参数解析和文件 IO，可复用逻辑放在 `dapacking` 包中；
+- 固定 seed 时，packing 的文档选择和顺序必须可复现；
+- 修改 relation、edge、packing、tokenizer 或 metrics 时同步增加测试；
+- 不在 package 内写死服务器数据路径。
+
 ## 使用方式
 
 ```bash

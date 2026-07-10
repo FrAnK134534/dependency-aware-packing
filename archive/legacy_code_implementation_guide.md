@@ -494,7 +494,7 @@ soft_edges.jsonl
 
 关键代码逻辑是什么：
 
-soft dependency 不使用 base model，也不使用 `loss(B alone) - loss(A + B)` 构图。第一版完全是 rule-based scoring：
+soft dependency 不使用 base model，也不使用 `loss(B alone) - loss(A + B)` 构图。当前实现是 structure-gated rule-based scoring：先判断候选是否有结构证据，再用多个 feature 计算分数。
 
 ```text
 w_soft(A -> B)
@@ -537,6 +537,24 @@ redundancy_penalty:
   如果 A 和 B 太重复，就降低分数，避免窗口里堆一堆几乎一样的文本。
 ```
 
+这里最关键的一点是：`bm25_score` 和 `tfidf_score` 只能加分，不能单独让一条 soft edge 成立。候选必须至少命中一种结构门控信号，例如：
+
+```text
+shared_symbol_score:
+  共享函数名、类名、API 名、配置键或术语。
+
+path_module_score:
+  路径、模块、文件 stem 有明显关系。
+
+role_transition_prior:
+  文件角色方向有意义，例如 source -> test、api_doc -> example。
+
+section_or_file_proximity:
+  同一 document 的相邻 section、同一 parent、同一域名等足够强的结构邻近。
+```
+
+这样做是为了避免 soft dependency 退化成普通 BM25/semantic packing。BM25/TF-IDF 仍然有用，但它们只负责在已经有结构证据的候选中做排序加权。
+
 代码上会先构建候选集合，而不是对大组内所有文档两两精算。候选来源包括：
 
 ```text
@@ -567,6 +585,10 @@ soft_features:
   role_transition_prior
   section_or_file_proximity
   redundancy_penalty
+soft_gate_hits:
+  命中的结构门控特征
+structure_gated:
+  是否通过结构门控
 ```
 
 导师可能问的问题：
@@ -577,7 +599,7 @@ soft dependency 会不会很主观？
 
 可以怎么回答：
 
-> 它确实比 hard dependency 弱，所以我没有把它当强证据，而是作为候选扩展层。每条 soft edge 都保留 feature breakdown，能解释为什么 A 被认为可能帮助 B。最终是否有用，不靠口头证明，而是通过 packing metrics、order ablation、训练后 context gain 和 downstream evaluation 比较。
+> 它确实比 hard dependency 弱，所以我没有把它当强证据，而是作为候选扩展层。当前版本还加了 structure gate：BM25/TF-IDF 只能加分，不能单独建边；每条 soft edge 会记录 feature breakdown 和 soft_gate_hits。最终是否有用，不靠口头证明，而是通过 packing metrics、semantic-fill 对照、order ablation、训练后 context gain 和 downstream evaluation 比较。
 
 导师可能继续问：
 
@@ -819,6 +841,7 @@ anchor-based weighted greedy expansion
 
 ```text
 dependency_aware_hard_gate_soft_fill
+dependency_aware_selective_hard_gate_soft_fill
 ```
 
 它的窗口填充逻辑是：
@@ -826,7 +849,7 @@ dependency_aware_hard_gate_soft_fill
 ```text
 1. 选择 anchor。
 2. 先用 high-precision hard dependency 扩展窗口。
-3. 再用 rule-based soft dependency 扩展窗口。
+3. 再用 structure-gated soft dependency 扩展窗口。
 4. 最后用 token-fit filler 提升 utilization。
 5. 保持 dependency-aware ordering，让可能有帮助的文档尽量出现在目标文档前面。
 ```
@@ -842,6 +865,31 @@ soft-fill:
 
 token-fit:
   最后补齐窗口，避免利用率过低导致训练不公平。
+```
+
+当前还实现了一个更严格的 selective 版本：
+
+```text
+dependency_aware_selective_hard_gate_soft_fill
+```
+
+它不是每个候选都加入，而是增加两个低成本 gate：
+
+```text
+dependency gain threshold:
+  候选文档必须和当前窗口已有文档之间有足够强的 hard/soft dependency。
+
+redundancy threshold:
+  候选文档不能和当前窗口里已有文档过度重复。
+```
+
+这一步暂时不是 saturated marginal gain，只是选择性阈值版本。它的作用是先验证“不是所有同 repo / soft candidate 都应该进入窗口”这个想法，成本比完整子图优化低很多。
+
+为了验证 redundancy 是否真的有用，还实现了 no-redundancy 消融：
+
+```text
+dependency_aware_hard_gate_soft_fill_no_redundancy
+dependency_aware_selective_hard_gate_soft_fill_no_redundancy
 ```
 
 导师可能问的问题：
@@ -1284,10 +1332,11 @@ PackedSample["content"]
 不是单一拍脑袋规则，而是多个可解释 feature 加权：
 
 ```text
-BM25 + TF-IDF + shared symbol + path/module + role prior + proximity - redundancy
+structure gate(shared symbol / path-module / role / proximity)
++ BM25 + TF-IDF + shared symbol + path/module + role prior + proximity - redundancy
 ```
 
-而且每条边都会记录 feature breakdown。
+而且每条边都会记录 feature breakdown 和 gate hits。也就是说，它不是只看“文本像不像”，而是要求至少有一点结构证据。
 
 ### Q3: packing 是怎么选窗口的？
 

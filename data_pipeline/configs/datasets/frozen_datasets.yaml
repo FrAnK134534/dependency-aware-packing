@@ -26,3 +26,40 @@ datasets:
       - documents.jsonl
       - dependency_edges.jsonl
       - DATASET_CARD.md
+
+  repo_main_v2_large:
+    role: primary
+    description: "Large Python repository dataset for formal hard-soft dependency-aware packing experiments."
+    source_manifest: data_pipeline/configs/datasets/python200_repos.tsv
+    processed_dir: data_pipeline/processed/repo_main_v2_large
+    split_policy: repo_or_collection_group
+    main_claim: true
+    max_docs_per_repo: 500
+    required_artifacts:
+      - documents.jsonl
+      - dependency_edges.jsonl
+      - splits/train_docs.jsonl
+      - splits/validation_docs.jsonl
+      - splits/test_docs.jsonl
+      - DATASET_CARD.md
+      - DATASET_QUALITY.md
+
+  mixed_repo_tech_web_v2:
+    role: generalization
+    description: "repo_main_v2_large plus manifest-driven API docs, tutorials, and technical web pages."
+    source_manifest: data_pipeline/configs/datasets/tech_web_large_manifest.tsv
+    repo_documents: data_pipeline/processed/repo_main_v2_large/documents.jsonl
+    processed_dir: data_pipeline/processed/mixed_repo_tech_web_v2
+    split_policy: repo_or_collection_group
+    main_claim: false
+    required_artifacts:
+      - external_documents.jsonl
+      - documents.jsonl
+      - hard_edges.jsonl
+      - soft_edges.jsonl
+      - hard_soft_edges.jsonl
+      - splits/train_docs.jsonl
+      - splits/validation_docs.jsonl
+      - splits/test_docs.jsonl
+      - DATASET_CARD.md
+      - DATASET_QUALITY.md

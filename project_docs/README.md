@@ -15,9 +15,28 @@
 ```text
 experiment_design.md          完整方法和实验设计。
 innovation_plan.md            图结构上下文选择如何转化为 packing 创新。
-code_implementation_guide.md  代码实现答辩手册。
+pre_server_technical_details_guide.md
+                              第一人称实现报告，详细解释数据、构图、edge、packing 和指标。
 pipeline_io_guide.md          从原始数据到 packed window 的输入输出流程。
 ```
+
+当前职责划分：
+
+```text
+experiment_design.md
+  说明研究问题、方法公式、baseline、消融和实验矩阵。
+
+innovation_plan.md
+  说明论文创新性如何从图结构上下文选择转化为 training-time packing。
+
+pre_server_technical_details_guide.md
+  说明我在代码中具体怎样构建 Document、hard/soft edge 和 packed window。
+
+pipeline_io_guide.md
+  说明每个脚本的输入文件、输出文件以及上下游关系。
+```
+
+被替代、重复或仍引用旧流程的文档统一移动到 `archive/`，不再作为当前实现依据。
 
 ## 下一步
 

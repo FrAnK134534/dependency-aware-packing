@@ -44,7 +44,7 @@ Read in this order:
 README.md
 project_docs/innovation_plan.md
 project_docs/experiment_design.md
-project_docs/code_implementation_guide.md
+project_docs/pre_server_technical_details_guide.md
 project_docs/pipeline_io_guide.md
 training_server/server_ready_handoff.md
 ```

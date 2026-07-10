@@ -24,8 +24,8 @@ test_tokenization.py        Simple/HF tokenizer policy.
 ## Standard Check
 
 ```bash
-PYTHONPATH=src python -m pytest -q
-python -m compileall -q src scripts
+PYTHONPATH=implementation/src python -m pytest -q
+python -m compileall -q implementation/src data_pipeline dependency_graph packing_strategies baseline_methods training_server evaluation
 git diff --check
 ```
 

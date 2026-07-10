@@ -10,6 +10,15 @@
 data_pipeline/processed/repo_main_v1/
 ```
 
+下一版大规模数据集入口已经预留：
+
+```text
+data_pipeline/processed/repo_main_v2_large/
+data_pipeline/processed/mixed_repo_tech_web_v2/
+```
+
+`repo_main_v2_large` 用于后续正式主实验；`mixed_repo_tech_web_v2` 用于泛化实验。两者需要在服务器或本地联网环境完成构建后，再生成 target-tokenizer packing。
+
 本轮已经完成：
 
 ```text
@@ -33,6 +42,14 @@ DataSculpt-original 正式 baseline
 ```
 
 `mixed repo + tech/web` 暂时只作为泛化 smoke / 后续扩展，不作为本轮主训练结论。
+
+v2 数据构建命令：
+
+```bash
+bash data_pipeline/scripts/build_repo_main_v2_large.sh
+
+bash data_pipeline/scripts/build_mixed_repo_tech_web_v2.sh
+```
 
 ## 2. 正式数据产物
 

@@ -3,10 +3,9 @@
 This document defines the quantitative metrics used to compare packing methods
 and trained models.
 
-It lives under `project_docs/` because most construction metrics are
-computed before training. Post-training metrics are still defined here so that
-the pre-server validation records and server-side evaluation use the same
-metric vocabulary.
+It lives under `evaluation/` so construction metrics and post-training metrics
+use one vocabulary. Packing code writes the required statistics before
+training, while server-side evaluation reuses the same definitions.
 
 ## 1. Packing Quality Metrics
 

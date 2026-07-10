@@ -5,7 +5,7 @@
 当前项目已经实现了 hard dependency、rule-based soft dependency、hard-gate-soft-fill packing、order ablation 和服务器训练入口。下一步如果要进一步提高创新度，最自然的方向不是继续堆更多 semantic feature，而是把项目主线升级为：
 
 ```text
-Graph-Guided Dependency-Aware Packing for Repository-Level Long-Context Adaptation
+Typed Graph-Gated Dependency Subgraph Packing for Repository-Level Long-Context Adaptation
 ```
 
 更通俗地说：
@@ -15,6 +15,30 @@ Graph-Guided Dependency-Aware Packing for Repository-Level Long-Context Adaptati
 每个训练窗口不是随机拼文件，也不是只拼语义相似文件，
 而是从这张依赖图中选出一个小的、有学习价值的子图，
 再按适合 causal LM 的顺序排成 long-context training sample。
+```
+
+当前实现已经把这条主线进一步收紧为：
+
+```text
+Typed Dependency Graph
+  -> Structure-Gated Soft Dependency
+  -> Selective Subgraph Packing
+  -> Order-Aware Linearization
+```
+
+其中 soft dependency 不再允许 BM25 / TF-IDF 单独建边。BM25 / TF-IDF 只能给已经命中共享符号、路径/模块、角色转移或 section/file proximity 的候选加分。这一步的目的，是避免 soft dependency 被解释成普通 semantic packing 的加权版本。
+
+当前已经进一步落地了三项低成本增强：
+
+```text
+relation-wise / gate-wise stats:
+  数据质量报告会输出 hard/soft/weak relation 分布、soft gate-hit 分布和 hub documents。
+
+selective gate threshold:
+  dependency_aware_selective_hard_gate_soft_fill 要求候选有足够 dependency gain，并过滤高冗余候选。
+
+redundancy on/off ablation:
+  *_no_redundancy 方法用于验证去重约束是否真的带来收益。
 ```
 
 ## 1. 为什么这能成为创新点

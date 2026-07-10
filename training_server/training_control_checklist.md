@@ -9,7 +9,7 @@ Record:
 
 ```text
 git_commit:
-repo_set: data_pipeline/configs/datasets/python50_repos.tsv
+repo_set: data_pipeline/configs/datasets/python200_repos.tsv
 local_repo_manifest:
 processed_dataset_dir:
 packed_dataset_dir:
