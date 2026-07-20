@@ -19,14 +19,14 @@ implementation/src/dapacking/
 ```text
 src/dapacking/data/
   documents.py        Document 和 PackedSample 数据结构
-  corpus.py           repo 文件到 Document 的构建逻辑
-  collectors/         网页、技术文档、PDF、Markdown、HTML、Text 采集
+  repository_documents.py  repo 文件到 Document 的构建逻辑
+  collectors/         可选网页/PDF/技术文档采集库；不在当前 repo-only CLI 中
 
 src/dapacking/graph/
   dependency.py       hard dependency 规则
   soft_dependency.py  rule-based soft dependency
   edges.py            DependencyEdge 构建和 IO
-  edge_filter.py      high-precision edge 过滤
+  edge_filter.py      可复用 high-precision edge 过滤函数
 
 src/dapacking/packing/
   packers.py          packing 方法
@@ -36,6 +36,9 @@ src/dapacking/packing/
 src/dapacking/metrics/
   stats.py            packing 指标
   validation.py       context-gain validation 数据结构
+
+src/dapacking/training/
+  budget.py           按 active-token 目标换算正式训练 steps
 
 src/dapacking/utils/
   io.py               JSONL 读写

@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "dependency-aware-packing"
 version = "0.1.0"
-description = "Structure-dependency-aware data packing for low-resource long-context adaptation."
+description = "Graph-guided dependency-aware data packing for long-context adaptation."
 readme = "README.md"
 requires-python = ">=3.10"
 authors = [
@@ -22,7 +22,11 @@ dev = [
   "ruff>=0.4"
 ]
 tokenizer = [
-  "transformers>=4.40"
+  "transformers>=4.40,<5"
+]
+datasculpt = [
+  "numpy>=1.24",
+  "FlagEmbedding>=1.2,<2"
 ]
 collectors = [
   "beautifulsoup4>=4.12",
@@ -36,6 +40,9 @@ where = ["implementation/src"]
 [tool.ruff]
 line-length = 100
 target-version = "py310"
+
+[tool.ruff.lint.per-file-ignores]
+"**/scripts/*.py" = ["E402"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

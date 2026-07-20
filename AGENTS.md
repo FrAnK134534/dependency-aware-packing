@@ -19,22 +19,19 @@ Packing**. The 8-GPU NVLink server is infrastructure, not the contribution.
 
 ```text
 project_docs/          Project design, innovation plan, implementation guide, IO guide
-data_pipeline/         Raw sources, external manifests, Document JSONL construction
-dependency_graph/      Hard/soft dependency edge construction, filtering, merging
-packing_strategies/    Packing methods, matrix runner, summary metrics
+dataset_preparation/   Repository download and Document JSONL construction
+dependency_graph/      Hard/soft graph construction and generated edge files
+packing_strategies/    Packing methods, matrix runner, and packed outputs
 baseline_methods/      External baselines, especially DataSculpt
 training_server/       Server handoff, LoRA/QLoRA scripts, training configs
 evaluation/            Fairness checks, context-gain validation, post-training scoring
-paper/                 Draft paper workspace
 implementation/        Python package source; package name remains dapacking
 tests/                 Unit and regression tests
-artifacts/             Local/server generated outputs, gitignored
-archive/               Legacy reports only; not active entry points
+archive/               Legacy material and gitignored generated-result archive
 ```
 
-Do not recreate the old root-level scripts, configs, data, pre_server,
-post_server, or third_party entry points. This repository
-uses the research-module layout above.
+Do not recreate retired pre-reorganization entry points or one-click wrapper
+layouts. This repository uses the research-module layout above.
 
 ## Active Entry Points
 
@@ -42,12 +39,11 @@ Read in this order:
 
 ```text
 README.md
-project_docs/innovation_plan.md
 project_docs/experiment_design.md
 project_docs/method_improvement_roadmap.md
 project_docs/technical_details_guide.md
 project_docs/pipeline_io_guide.md
-training_server/server_ready_handoff.md
+training_server/server_step_by_step.md
 ```
 
 ## Important Method Names
@@ -60,7 +56,6 @@ length_aware
 same_repo
 bm25
 semantic
-datasculpt_lite
 datasculpt_original
 dependency_aware_full_graph
 dependency_aware_hard_then_token_fit
@@ -70,8 +65,13 @@ dependency_aware_high_precision_hard_only
 dependency_aware_high_precision_same_docs_random_order
 dependency_aware_high_precision_same_docs_reverse_order
 dependency_aware_soft_rule_only
+dependency_aware_soft_structure_only
 dependency_aware_hard_plus_soft_rule
+dependency_aware_hard_gate_semantic_fill
 dependency_aware_hard_gate_soft_fill
+dependency_aware_hard_gate_soft_fill_no_redundancy
+dependency_aware_selective_hard_gate_soft_fill
+dependency_aware_selective_hard_gate_soft_fill_no_redundancy
 dependency_aware_hard_plus_soft_same_docs_random_order
 dependency_aware_hard_plus_soft_same_docs_reverse_order
 ```
@@ -80,8 +80,13 @@ Do not reintroduce old aliases such as `dependency_aware_v2_*`.
 
 ## Data and Artifact Rules
 
-- Keep generated data under `data_pipeline/raw/`, `data_pipeline/processed/`,
-  or `artifacts/`; these are gitignored except placeholders.
+- Keep repository downloads and Document JSONL under
+  `dataset_preparation/downloaded_repositories/` and `dataset_preparation/datasets/`.
+- Keep graph edges under `dependency_graph/generated_graphs/` and packed
+  windows under `packing_strategies/outputs/`.
+- Keep training and evaluation outputs under `training_server/outputs/` and
+  `evaluation/outputs/`. Archive superseded local outputs under
+  `archive/generated_artifacts/`. These paths are gitignored except placeholders.
 - Do not commit datasets, packed JSONL, model checkpoints, or large logs.
 - Keep `repo`, `path`, `source_type`, `collection`, `document_id`, `url`, and
   license metadata when adding data sources.
@@ -99,43 +104,49 @@ Build tiny hard/soft edges:
 
 ```bash
 python dependency_graph/scripts/build_dependency_edges.py \
-  --input data_pipeline/examples/code_docs.jsonl \
-  --output artifacts/local/outputs/example_hard_edges.jsonl
+  --input tests/fixtures/dataset_preparation/code_documents.jsonl \
+  --output dependency_graph/generated_graphs/example/hard_edges.jsonl
 
 python dependency_graph/scripts/build_soft_dependency_edges.py \
-  --documents data_pipeline/examples/code_docs.jsonl \
-  --output artifacts/local/outputs/example_soft_edges.jsonl
+  --documents tests/fixtures/dataset_preparation/code_documents.jsonl \
+  --output dependency_graph/generated_graphs/example/soft_edges.jsonl
 
 python dependency_graph/scripts/merge_dependency_edges.py \
-  --hard-edges artifacts/local/outputs/example_hard_edges.jsonl \
-  --soft-edges artifacts/local/outputs/example_soft_edges.jsonl \
-  --output artifacts/local/outputs/example_hard_soft_edges.jsonl
+  --hard-edges dependency_graph/generated_graphs/example/hard_edges.jsonl \
+  --soft-edges dependency_graph/generated_graphs/example/soft_edges.jsonl \
+  --output dependency_graph/generated_graphs/example/edges.jsonl
 ```
 
-Run a tiny packing matrix:
+Run a tiny dependency-aware packing smoke:
 
 ```bash
 python packing_strategies/scripts/run_packing_matrix.py \
-  --input data_pipeline/examples/code_docs.jsonl \
-  --edges artifacts/local/outputs/example_hard_soft_edges.jsonl \
-  --output-dir artifacts/local/outputs/example_packed \
-  --methods same_repo,bm25,semantic,datasculpt_lite,dependency_aware_hard_gate_soft_fill \
+  --input tests/fixtures/dataset_preparation/code_documents.jsonl \
+  --edges dependency_graph/generated_graphs/example/edges.jsonl \
+  --output-dir packing_strategies/outputs/example \
+  --methods dependency_aware_hard_gate_soft_fill \
   --max-tokens 512 \
-  --summary artifacts/local/outputs/example_packed/summary.csv
+  --summary packing_strategies/outputs/example/summary.csv
 ```
 
-Server smoke run:
+Server smoke run after packed JSONL files are ready:
 
 ```bash
 MODEL=Qwen/Qwen2.5-Coder-7B \
-TRAIN_FILE=data_pipeline/processed/repo_main_v1/packed/train_8192_hard_soft/dependency_aware_hard_gate_soft_fill_8192.jsonl \
-VALIDATION_FILE=data_pipeline/processed/repo_main_v1/packed/validation_8192_hard_soft/dependency_aware_hard_gate_soft_fill_8192.jsonl \
-OUTPUT_DIR=artifacts/server/outputs/training/qwen7b_8k_hard_gate_soft_fill_smoke \
+TRAIN_FILE=packing_strategies/outputs/repo_main/train_8192_hard_soft/dependency_aware_hard_gate_soft_fill_8192.jsonl \
+VALIDATION_FILE=packing_strategies/outputs/repo_main/validation_8192_hard_soft/dependency_aware_hard_gate_soft_fill_8192.jsonl \
+OUTPUT_DIR=training_server/outputs/qwen7b_8k_hard_gate_soft_fill_smoke \
+RUN_NAME=qwen7b_8k_hard_gate_soft_fill_smoke \
+MAX_STEPS=20 \
 MAX_TRAIN_SAMPLES=200 \
 MAX_VALIDATION_SAMPLES=50 \
 NPROC_PER_NODE=8 \
 bash training_server/scripts/run_7b_8k_qlora.sh
 ```
+
+Complex one-click wrappers and older runbooks are archived under
+`archive/legacy_scripts/`. Do not promote archived scripts back to active
+entry points unless the user explicitly asks for that experiment again.
 
 ## Coding Guidelines
 

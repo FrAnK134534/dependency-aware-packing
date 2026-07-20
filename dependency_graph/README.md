@@ -1,38 +1,59 @@
 # Dependency Graph
 
-这个模块负责把 `Document JSONL` 变成 dependency edges。
+This module turns `Document JSONL` into hard, soft, and merged dependency edges.
 
-## 输入
-
-```text
-data_pipeline/processed/*/documents.jsonl
-dependency_graph/configs/relations/*.yaml
-```
-
-## 输出
+## Active Inputs
 
 ```text
-hard_edges.jsonl
-soft_edges.jsonl
-hard_soft_edges.jsonl
-filtered high-precision edges
+dataset_preparation/datasets/<dataset>/splits/train_docs.jsonl
+dataset_preparation/datasets/<dataset>/splits/validation_docs.jsonl
+dependency_graph/configs/relations/soft_rule_default.yaml
 ```
 
-## 主要脚本
+## Active Outputs
 
 ```text
-scripts/build_dependency_edges.py
-scripts/build_soft_dependency_edges.py
-scripts/filter_dependency_edges.py
-scripts/merge_dependency_edges.py
+generated_graphs/<dataset>/splits/train_hard_edges.jsonl
+generated_graphs/<dataset>/splits/train_soft_edges.jsonl
+generated_graphs/<dataset>/splits/train_edges.jsonl
 ```
 
-## 常用命令
+`train_edges.jsonl` is the merged hard-soft graph consumed by packing. The
+validation and test splits use the same naming pattern.
+
+## Active Scripts
+
+```text
+scripts/build_dependency_edges.py       build explicit hard dependency edges
+scripts/build_soft_dependency_edges.py  build rule-based soft dependency edges
+scripts/merge_dependency_edges.py       merge hard and soft evidence
+scripts/report_graph_quality.py         summarize relation and graph quality
+```
+
+High-precision filtering and mixed-edge helpers are archived under
+`archive/legacy_scripts/`.
+
+The pre-split full graph and its old quality report are archived under
+`archive/generated_artifacts/legacy_dependency_graph/`. They are not inputs to
+the active split-first workflow.
+
+## Example
 
 ```bash
 python dependency_graph/scripts/build_dependency_edges.py \
-  --input data_pipeline/examples/code_docs.jsonl \
-  --output artifacts/local/outputs/example_hard_edges.jsonl
+  --input tests/fixtures/dataset_preparation/code_documents.jsonl \
+  --output dependency_graph/generated_graphs/example/hard_edges.jsonl \
+  --workers 1
+
+python dependency_graph/scripts/build_soft_dependency_edges.py \
+  --documents tests/fixtures/dataset_preparation/code_documents.jsonl \
+  --output dependency_graph/generated_graphs/example/soft_edges.jsonl \
+  --workers 1
+
+python dependency_graph/scripts/merge_dependency_edges.py \
+  --hard-edges dependency_graph/generated_graphs/example/hard_edges.jsonl \
+  --soft-edges dependency_graph/generated_graphs/example/soft_edges.jsonl \
+  --output dependency_graph/generated_graphs/example/edges.jsonl
 ```
 
-下一个模块是 `packing_strategies/`，它读取 documents 和 edges 生成训练窗口。
+Next module: `packing_strategies/`.

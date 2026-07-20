@@ -1,4 +1,4 @@
-from dapacking.data.collectors import ExternalCorpusConfig, build_external_documents
+from dapacking.data.collectors import ExternalDocumentConfig, build_external_documents
 from dapacking.graph.edges import build_dependency_edges
 
 
@@ -16,8 +16,8 @@ def test_external_collectors_build_section_documents(tmp_path) -> None:
     )
     (tmp_path / "notes.txt").write_text("Plain notes\n\nAnother paragraph", encoding="utf-8")
     (tmp_path / "paper.pdf").write_text("Figure 1 shows the system.", encoding="utf-8")
-    manifest = tmp_path / "manifest.tsv"
-    manifest.write_text(
+    source_list = tmp_path / "source_list.tsv"
+    source_list.write_text(
         "source_id\tsource_kind\tlocation\tcollection\tlicense\ttitle\tsource_type\n"
         "guide\tlocal_markdown\tguide.md\tmanual\tMIT\tGuide\ttechnical_doc\n"
         "api\tlocal_html\tpage.html\tmanual\tMIT\tAPI\tapi_doc\n"
@@ -27,8 +27,8 @@ def test_external_collectors_build_section_documents(tmp_path) -> None:
     )
 
     documents = build_external_documents(
-        manifest,
-        ExternalCorpusConfig(base_dir=tmp_path),
+        source_list,
+        ExternalDocumentConfig(base_dir=tmp_path),
     )
 
     assert len(documents) >= 5
@@ -51,15 +51,18 @@ def test_external_collector_links_can_build_hyperlink_edges(tmp_path) -> None:
         "<html><head><title>B</title></head><body><p>Target page</p></body></html>",
         encoding="utf-8",
     )
-    manifest = tmp_path / "manifest.tsv"
-    manifest.write_text(
+    source_list = tmp_path / "source_list.tsv"
+    source_list.write_text(
         "source_id\tsource_kind\tlocation\tcollection\tlicense\ttitle\tsource_type\n"
         "a\tlocal_html\ta.html\tweb\tMIT\tA\tweb_page\n"
         "b\tlocal_html\tb.html\tweb\tMIT\tB\tweb_page\n",
         encoding="utf-8",
     )
 
-    documents = build_external_documents(manifest, ExternalCorpusConfig(base_dir=tmp_path))
+    documents = build_external_documents(
+        source_list,
+        ExternalDocumentConfig(base_dir=tmp_path),
+    )
     edges = build_dependency_edges(documents)
 
     assert any("hyperlink_relation" in edge.relation for edge in edges)

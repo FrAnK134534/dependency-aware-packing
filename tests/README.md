@@ -14,9 +14,13 @@ test_soft_edge_merge.py     Hard/soft edge merge behavior.
 test_packers.py             Packing methods and order ablations.
 test_method_names.py        Explicit method-name registry/config checks.
 test_stats.py               Packing summary metrics.
+test_dataset_card.py        Dataset-card rendering and leakage policy.
+test_dataset_preparation_tools.py Repository source and path resolution.
+test_repository_documents.py Repository-file filtering and role classification.
+test_graph_quality.py       Dependency graph quality reporting.
 test_pipeline_io_docs.py    Pipeline IO guide coverage.
 test_validation.py          Dependency-sensitive validation records.
-test_collectors.py          External corpus collectors.
+test_collectors.py          External document collectors.
 test_datasculpt_baseline.py DataSculpt adapter behavior.
 test_tokenization.py        Simple/HF tokenizer policy.
 ```
@@ -25,7 +29,7 @@ test_tokenization.py        Simple/HF tokenizer policy.
 
 ```bash
 PYTHONPATH=implementation/src python -m pytest -q
-python -m compileall -q implementation/src data_pipeline dependency_graph packing_strategies baseline_methods training_server evaluation
+python -m compileall -q implementation/src dataset_preparation dependency_graph packing_strategies baseline_methods training_server evaluation
 git diff --check
 ```
 

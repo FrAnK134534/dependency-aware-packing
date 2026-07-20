@@ -1,40 +1,58 @@
 # Packing Strategies
 
-这个模块负责把 documents 和 dependency edges 打包成长上下文训练窗口。
+This module turns split documents into fixed-length packed windows. Dependency
+edges are required only by dependency-aware methods; docs-only baselines run
+without them.
 
-## 输入
+## Active Inputs
 
 ```text
-Document JSONL
-hard / soft / hard_soft edges JSONL
-packing configs
+dataset_preparation/datasets/<dataset>/splits/*_docs.jsonl        always required
+dependency_graph/generated_graphs/<dataset>/splits/*_edges.jsonl dependency methods only
 ```
 
-## 输出
+## Active Outputs
 
 ```text
-packed JSONL
-summary.csv
+outputs/<dataset>/<split>_<max_tokens>/<method>_<max_tokens>.jsonl
+outputs/<dataset>/<split>_<max_tokens>/summary.csv
 ```
 
-## 主要脚本
+## Active Script
 
 ```text
-scripts/run_packing.py
 scripts/run_packing_matrix.py
-scripts/summarize_packing.py
 ```
 
-## 常用命令
+## Active Configs
+
+```text
+configs/experiment_matrix.yaml   dataset, graph, method, baseline, and metric matrix
+```
+
+`experiment_matrix.yaml` describes what should be compared. It is the main
+experiment inventory. Commands are executed explicitly with
+`run_packing_matrix.py`; the YAML file does not launch experiments by itself.
+
+The superseded `pretraining_freeze.yaml` was not read by any active script and
+used old dataset names, so it is archived under
+`archive/legacy_scripts/packing_strategies/`.
+
+The old single-method `default.yaml` belonged to an archived runner and now
+lives under `archive/legacy_scripts/packing_strategies/`.
+
+Single-method and standalone summary wrappers are archived under
+`archive/legacy_scripts/`.
+
+## Example
 
 ```bash
 python packing_strategies/scripts/run_packing_matrix.py \
-  --input data_pipeline/examples/code_docs.jsonl \
-  --edges artifacts/local/outputs/example_hard_soft_edges.jsonl \
-  --output-dir artifacts/local/outputs/example_packed \
-  --methods same_repo,bm25,semantic,dependency_aware_hard_gate_semantic_fill,dependency_aware_hard_gate_soft_fill,dependency_aware_selective_hard_gate_soft_fill \
+  --input tests/fixtures/dataset_preparation/code_documents.jsonl \
+  --output-dir packing_strategies/outputs/example \
+  --methods same_repo,bm25,semantic \
   --max-tokens 512 \
-  --summary artifacts/local/outputs/example_packed/summary.csv
+  --summary packing_strategies/outputs/example/summary.csv
 ```
 
-下一个模块是 `training_server/`，它读取 packed JSONL 做模型训练。
+Next module: `training_server/`.

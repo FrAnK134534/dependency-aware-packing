@@ -13,13 +13,13 @@ if str(SRC) not in sys.path:
 
 from dapacking.data.documents import Document, PackedSample
 from dapacking.utils.io import read_documents, read_jsonl, write_samples
-from dapacking.packing.packers import average_dependency_score, average_semantic_metrics, format_document_for_window
+from dapacking.packing.packers import average_semantic_metrics, format_document_for_window
 from dapacking.metrics.stats import summarize_packed_file
 from dapacking.utils.tokenization import configure_tokenizer, count_tokens
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Import original DataSculpt context windows as dapacking samples.")
+    parser = argparse.ArgumentParser(description="Import DataSculpt adapter windows as dapacking samples.")
     parser.add_argument("--datasculpt-output-folder", required=True, type=Path)
     parser.add_argument("--documents", required=True, type=Path)
     parser.add_argument("--output", required=True, type=Path)
@@ -91,7 +91,6 @@ def _make_sample(
 
     content = "\n\n".join(content_parts)
     tokens = count_tokens(content)
-    dep_score = average_dependency_score(_unique_documents(chunk_documents))
     semantic_similarity, redundant_pair_rate = average_semantic_metrics(_unique_documents(chunk_documents))
     return PackedSample(
         sample_id=f"{args.method_name}_{index:06d}",
@@ -101,13 +100,14 @@ def _make_sample(
         stats={
             "tokens": tokens,
             "num_docs": len(docids),
-            "dependency_score": round(dep_score, 4),
+            "dependency_score": 0.0,
             "token_utilization": round(tokens / max(args.max_tokens, 1), 4),
             "truncated_tokens": 0,
             "truncation_rate": 0.0,
             "semantic_similarity": round(semantic_similarity, 4),
             "redundant_pair_rate": round(redundant_pair_rate, 4),
             "tokenizer": args.tokenizer,
+            "datasculpt_source": "baseline_methods/DataSculpt",
             "datasculpt_total_token_num": datasculpt_total_token_num,
         },
     )

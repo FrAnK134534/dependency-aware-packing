@@ -1,4 +1,4 @@
-"""Data structures and corpus construction helpers."""
+"""Data structures and repository-document construction helpers."""
 
 from dapacking.data.documents import Document, PackedSample
 

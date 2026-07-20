@@ -28,6 +28,7 @@ def parse_args() -> argparse.Namespace:
         default=ROOT / "dependency_graph" / "configs" / "relations" / "soft_rule_default.yaml",
     )
     parser.add_argument("--output", required=True, type=Path)
+    parser.add_argument("--workers", type=int, default=16, help="Parallel worker processes by group.")
     return parser.parse_args()
 
 
@@ -35,10 +36,11 @@ def main() -> None:
     args = parse_args()
     documents = read_documents(args.documents)
     config = SoftDependencyConfig.from_mapping(_read_yaml(args.config))
-    edges = build_soft_dependency_edges(documents, config)
+    edges = build_soft_dependency_edges(documents, config, workers=args.workers)
     write_dependency_edges(args.output, edges)
     print(f"documents={len(documents)}")
     print(f"soft_edges={len(edges)}")
+    print(f"workers={args.workers}")
     print(f"output={args.output}")
 
 

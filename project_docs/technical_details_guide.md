@@ -15,13 +15,16 @@
 整个服务器前流程可以概括为：
 
 ```text
-repo manifest / external manifest
+repository source list
           |
           v
-原始 repo、Markdown、HTML、PDF、Text、URL
+下载后的 Git repository
           |
           v
 Document JSONL：把不同来源统一成文档节点
+          |
+          v
+按 repo / collection 划分 train / validation / test
           |
           +------------------------+
           |                        |
@@ -31,10 +34,7 @@ hard dependency edges       soft dependency edges
           |                        |
           +-----------+------------+
                       v
-              hard_soft_edges.jsonl
-                      |
-                      v
-         按 repo / collection 划分数据
+          split-level train_edges.jsonl
                       |
                       v
      anchor-based weighted greedy packing
@@ -61,9 +61,9 @@ PackedSample:
 
 ## 2. 原始数据与 Document 数据集构建
 
-### 2.1 repo manifest 是什么
+### 2.1 仓库来源清单是什么
 
-repo manifest 是仓库清单，不直接保存代码正文。每一行主要记录：
+仓库来源清单不直接保存代码正文。每一行主要记录：
 
 ```text
 仓库名称
@@ -71,16 +71,16 @@ Git URL
 可选 commit / branch / tag
 ```
 
-`clone_repo_manifest.py` 根据清单克隆仓库，并生成 local manifest。local manifest 记录每个仓库在本机或服务器上的实际目录，后续 corpus builder 不再关心 GitHub URL，只读取本地路径。
+`download_repositories.py` 根据清单把仓库下载到统一目录。`create_document_dataset.py` 再读取同一份仓库来源清单，并直接在下载目录中查找同名仓库，不再生成中间路径列表。
 
 因此可以把二者理解成：
 
 ```text
-repo manifest:
-  告诉采集脚本“数据从哪里下载”。
+repository source list:
+  既告诉下载脚本“数据从哪里下载”，也限定文档构建器“哪些仓库应进入数据集”。
 
-local manifest:
-  告诉 corpus builder“下载后的数据现在放在哪里”。
+downloaded repositories directory:
+  统一保存下载后的仓库；文档构建器按来源清单中的名称直接查找目录。
 ```
 
 ### 2.2 哪些文件会进入数据集
@@ -88,7 +88,7 @@ local manifest:
 核心实现在：
 
 ```text
-implementation/src/dapacking/data/corpus.py
+implementation/src/dapacking/data/repository_documents.py
 ```
 
 代码会递归扫描仓库，但跳过：
@@ -129,7 +129,7 @@ scripts/、*.sh、train.py   -> script
 
 `source_type` 很重要，因为很多 dependency 规则依赖文档角色。例如只有 `source -> test` 才符合测试关系的基本方向，`config -> script` 才符合配置到执行脚本的角色先验。
 
-这套分类是启发式规则，不是 AST 或机器学习分类器。路径不规范的仓库可能出现误分类，因此 dataset quality report 中必须检查各类文档比例。
+这套分类是启发式规则，不是 AST 或机器学习分类器。路径不规范的仓库可能出现误分类，因此需要检查 `DATASET_CARD.md` 中的类型分布，并在构图后运行 `report_graph_quality.py` 检查关系分布。
 
 #### 2.3.1 分类合理性检查
 
@@ -145,11 +145,11 @@ scripts/、*.sh、train.py   -> script
   检查 README.md、tests/test_model.py、docs/usage.md、
   configs/train.yaml、examples/demo.py、src/model.py 等典型路径。
 
-第三层：dataset quality report
-  检查 source_type 分布、语言分布、repo 分布、unknown 比例和关系分布。
+第三层：数据卡和 graph quality report
+  检查 source_type、语言、repo、unknown 和 relation 分布。
 ```
 
-这三层能够发现代码回归和明显异常，例如所有 `.py` 突然都被分成 config；但 dataset quality report 只能检查整体分布，不能证明每个文件分类正确。
+这三层能够发现代码回归和明显异常，例如所有 `.py` 突然都被分成 config；但数据卡和 graph quality report 只能检查整体分布，不能证明每个文件分类正确。
 
 当前规则存在以下具体误分类风险：
 
@@ -247,9 +247,13 @@ source_type:
   用于 test/source/config/docs 等角色判断。
 ```
 
-### 2.5 网页、技术文档和 PDF 有什么不同
+### 2.5 可选的网页、技术文档和 PDF 接口
 
-外部资料由 manifest 显式列出，支持：
+当前服务器主流程只构建代码仓库数据。`implementation/src/dapacking/data/collectors/`
+仍保留并有单元测试覆盖，但没有活动的外部数据构建 CLI；旧 source list 和 wrapper
+已经归档。因此下面的内容是可选泛化接口，不是当前 `repo_main` 的输入。
+
+外部资料由 source list 显式列出，支持：
 
 ```text
 local_markdown
@@ -293,7 +297,7 @@ readme
 
 好处是不同 repo 的规模更均衡，构图和 packing 也更容易运行。代价是可能截掉一个仓库中较深的 source、test 或 docs 文件，导致部分真实 dependency 消失。
 
-截至当前本地快照，`repo_main_v2_large` 实际使用每 repo 50 个文档，包含：
+截至当前本地快照，`repo_main` 实际使用每 repo 50 个文档，包含：
 
 ```text
 191 个 repo group
@@ -301,14 +305,14 @@ readme
 75268 条原始 hard/weak edge
 ```
 
-所以它是“本地可运行 v2”，不是最终每 repo 200/500 文档的完整大版本。
+所以它是当前本地冻结快照，不是服务器计划中每 repo 500 文档的大版本。
 
 ### 2.7 当前数据层必须诚实说明的限制
 
 - repo 代码还是文件粒度，没有按函数或类切分；
 - 超长代码文件不会自动切成多个 chunk，而是在 packing 前按窗口长度截断；
 - source type 是路径启发式分类；
-- 当前 v2 dataset card 中 license metadata 仍为 `unknown`，正式论文数据卡需要补齐；
+- 当前 dataset card 中 license metadata 仍为 `unknown`，正式论文数据卡需要补齐；
 - 本地 cap=50 会降低 dependency graph 的完整性；
 - 大 cap 构图较慢，主要瓶颈来自同组文档对上的规则判断。
 
@@ -326,7 +330,9 @@ readme
 
 这样做是为了避免泄漏。如果同一个 repo 的 `src/model.py` 在 train，而 `tests/test_model.py` 在 validation，模型可能已经在训练阶段见过几乎相同的符号、注释和实现，validation 就不能真实反映跨仓库泛化。
 
-split 后，edge 也只保留两个端点都在同一 split 的边。
+当前活动流程在 split 之后才分别构建 train、validation 和 test graph，因此不会先
+产生跨 split edge。因此当前 `split_dataset.py` 只切分 Document，不再接受
+edge 输入；hard/soft graph 必须在 train、validation 和 test 文档上分别构建。
 
 ## 4. Hard dependency 构建
 
@@ -794,9 +800,9 @@ max(320, 120 * 4, 8 * 12) = 480
 
 个候选进入完整 feature 计算。
 
-当前本地 `repo_main_v2_large` 使用 `cap=50`，每个 repo 都远小于 320，因此这批本地 soft graph 实际走的是“组内全候选扫描”，没有触发大 group 的倒排召回分支。倒排召回主要服务于未来 cap=500 或更大的正式数据集。
+当前本地 `repo_main` 使用 `cap=50`，每个 repo 都远小于 320，因此这批本地 soft graph 实际走的是“组内全候选扫描”，没有触发大 group 的倒排召回分支。倒排召回主要服务于未来 cap=500 或更大的正式数据集。
 
-另外，当前 repo corpus metadata 没有显式写入 `parent` 字段，父目录是由 `Document.parent` 属性从 path 动态计算的；而候选召回中的 `parent_postings` 读取 metadata。因此在当前 repo 数据上，这一条倒排召回通道通常为空，真正的同目录信息仍会在后续 `section_or_file_proximity` feature 中计算。正式扩大数据前需要统一这两个数据接口。
+另外，当前 repository document metadata 没有显式写入 `parent` 字段，父目录是由 `Document.parent` 属性从 path 动态计算的；而候选召回中的 `parent_postings` 读取 metadata。因此在当前 repo 数据上，这一条倒排召回通道通常为空，真正的同目录信息仍会在后续 `section_or_file_proximity` feature 中计算。正式扩大数据前需要统一这两个数据接口。
 
 #### 5.2.2 候选方向怎样确定
 
@@ -1173,7 +1179,7 @@ merged_weight = min(hard_weight + soft_weight, 2.0)
 
 ```text
 split_docs.jsonl
-hard_soft_edges.jsonl
+split_edges.jsonl
 max_tokens，例如 8192
 packing method
 tokenizer
@@ -1329,7 +1335,7 @@ token-fit 默认目标 utilization 是 `0.9`。达到约 90% 后即可停止，�
 
 ### 7.8 每个 Document 默认只使用一次
 
-文档加入某个窗口后会从 `remaining` 删除。因此当前 packing 是 corpus partition：
+文档加入某个窗口后会从 `remaining` 删除。因此当前 packing 会对文档集合做一次性划分：
 
 ```text
 每个 Document -> 恰好进入一个 PackedSample
@@ -1637,8 +1643,10 @@ bm25:
 semantic:
   使用 TF-IDF cosine 选择语义相似文档。
 
-datasculpt_lite / datasculpt_original:
-  外部语义数据组织方法对照。
+datasculpt_original:
+  DataSculpt 外部基线的单节点执行端口。从 split documents 执行 BGE-M3
+  embedding、语义聚类和 semantic-driven largest-fit 分配，直接输出统一
+  packed JSONL，不读取 dependency edges。
 
 dependency_aware_high_precision_hard_only:
   只看高精度 hard relation，验证显式结构依赖本身。
@@ -1652,7 +1660,7 @@ dependency_aware_hard_gate_semantic_fill:
 dependency_aware_hard_gate_soft_fill:
   当前主方法，hard -> soft -> token-fit。
 
-same_docs_random/reverse_order:
+dependency_aware_hard_plus_soft_same_docs_random_order / reverse_order:
   选中文档完全相同，只改变顺序，验证 order-aware claim。
 ```
 
@@ -1669,7 +1677,7 @@ same_docs_random/reverse_order:
 
 ### 12.2 数据层边界
 
-- 当前 repo_main_v2 本地版 cap=50；
+- 当前 `repo_main` 本地版 cap=50；
 - repo 文件仍是 file-level Document；
 - license metadata 还需要正式补齐；
 - Python repo 是主场景，mixed tech/web 仍应作为泛化实验；
@@ -1703,7 +1711,7 @@ same_docs_random/reverse_order:
 
 ### Soft 和 semantic 到底有什么区别？
 
-> Soft 中确实包含 BM25/TF-IDF，但默认必须命中 shared symbol、path/module、role transition 或 proximity 等结构 gate。hard-gate-semantic-fill 和 soft-structure-only 就是专门验证这种差异的对照。
+> Soft 中确实包含 BM25/TF-IDF，但默认必须命中 shared symbol、path/module、role transition 或 proximity 等结构 gate。当前 repo 数据中 `collection` 会回退为 `repo`，因此 same-repo 和 same-collection proximity 会重复加分；正式训练前需要收紧这一项。hard-gate-semantic-fill 和 soft-structure-only 是验证 soft 是否超出普通语义相似的关键对照。
 
 ### 为什么 edge coverage 不会很高？
 
@@ -1723,10 +1731,10 @@ same_docs_random/reverse_order:
 Document / PackedSample:
   implementation/src/dapacking/data/documents.py
 
-repo corpus:
-  implementation/src/dapacking/data/corpus.py
+repository documents:
+  implementation/src/dapacking/data/repository_documents.py
 
-external corpus:
+optional external document library (not in the active repo-only CLI):
   implementation/src/dapacking/data/collectors/
 
 hard relation rules:
@@ -1754,6 +1762,5 @@ packing metrics:
   implementation/src/dapacking/metrics/stats.py
 
 group split:
-  data_pipeline/scripts/split_by_repo.py
+  dataset_preparation/scripts/split_dataset.py
 ```
-

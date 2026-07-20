@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import re
 from collections import Counter, defaultdict
+from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass
 from pathlib import PurePosixPath
 from urllib.parse import urlparse
@@ -63,14 +64,32 @@ class SoftDependencyConfig:
 def build_soft_dependency_edges(
     documents: list[Document],
     config: SoftDependencyConfig | None = None,
+    workers: int = 1,
 ) -> list[DependencyEdge]:
     config = config or SoftDependencyConfig()
     edges: list[DependencyEdge] = []
-    for group_documents in _group_documents(documents, config).values():
+    group_documents_list = list(_group_documents(documents, config).values())
+    if workers > 1 and len(group_documents_list) > 1:
+        jobs = [(group_documents, config) for group_documents in group_documents_list]
+        with ProcessPoolExecutor(max_workers=workers) as executor:
+            for group_edges in executor.map(_group_soft_edges_job, jobs):
+                edges.extend(group_edges)
+        return edges
+
+    for group_documents in group_documents_list:
         if len(group_documents) < 2:
             continue
         edges.extend(_group_soft_edges(group_documents, config))
     return edges
+
+
+def _group_soft_edges_job(
+    job: tuple[list[Document], SoftDependencyConfig],
+) -> list[DependencyEdge]:
+    documents, config = job
+    if len(documents) < 2:
+        return []
+    return _group_soft_edges(documents, config)
 
 
 def _group_soft_edges(

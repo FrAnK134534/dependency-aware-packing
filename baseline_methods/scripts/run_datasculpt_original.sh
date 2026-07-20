@@ -1,113 +1,72 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-DOCUMENTS=${1:?Usage: bash baseline_methods/scripts/run_datasculpt_original.sh DOCUMENTS EDGES OUTPUT_DIR [DATASCULPT_ROOT] [MAX_TOKENS]}
-EDGES=${2:?Usage: bash baseline_methods/scripts/run_datasculpt_original.sh DOCUMENTS EDGES OUTPUT_DIR [DATASCULPT_ROOT] [MAX_TOKENS]}
-OUTPUT_DIR=${3:?Usage: bash baseline_methods/scripts/run_datasculpt_original.sh DOCUMENTS EDGES OUTPUT_DIR [DATASCULPT_ROOT] [MAX_TOKENS]}
-DATASCULPT_ROOT=${4:-baseline_methods/DataSculpt}
-MAX_TOKENS=${5:-8192}
-
-if [[ "${DATASCULPT_ROOT}" =~ ^[0-9]+$ ]]; then
-  MAX_TOKENS="${DATASCULPT_ROOT}"
-  DATASCULPT_ROOT="baseline_methods/DataSculpt"
+if [[ $# -lt 2 || $# -gt 4 ]]; then
+  echo "Usage: bash baseline_methods/scripts/run_datasculpt_original.sh DOCUMENTS OUTPUT_DIR [MAX_TOKENS] [EDGES]" >&2
+  exit 2
 fi
 
-if [ ! -f "${DATASCULPT_ROOT}/src/run_datasculpt_pipeline.sh" ]; then
-  echo "DataSculpt pipeline not found at: ${DATASCULPT_ROOT}" >&2
-  echo "Expected: ${DATASCULPT_ROOT}/src/run_datasculpt_pipeline.sh" >&2
-  exit 1
-fi
+DOCUMENTS=$1
+OUTPUT_DIR=$2
+MAX_TOKENS=${3:-8192}
+EDGES=${4:-}
 
-PROJECT_ROOT=$(pwd)
-abs_path() {
-  case "$1" in
-    /*) printf "%s\n" "$1" ;;
-    *) printf "%s/%s\n" "${PROJECT_ROOT}" "$1" ;;
-  esac
-}
-
-TOKENIZER=${TOKENIZER:-simple}
+PYTHON_BIN=${PYTHON_BIN:-python3}
+TOKENIZER=${TOKENIZER:-Qwen/Qwen2.5-Coder-7B}
 TOKENIZER_LOCAL_FILES_ONLY=${TOKENIZER_LOCAL_FILES_ONLY:-0}
-DELTA=${DELTA:-0.5}
-EPSILON=${EPSILON:-0.5}
-ITER_T=${ITER_T:-2}
-SHARD_SIZE=${SHARD_SIZE:-5000}
-DATASCULPT_BACKEND=${DATASCULPT_BACKEND:-local}
-DATASCULPT_GROUP_BY=${DATASCULPT_GROUP_BY:-group}
-DATASCULPT_CANDIDATE_POOL_SIZE=${DATASCULPT_CANDIDATE_POOL_SIZE:-96}
-DATASCULPT_SEED=${DATASCULPT_SEED:-42}
+TOKENIZER_TRUST_REMOTE_CODE=${TOKENIZER_TRUST_REMOTE_CODE:-0}
+SEED=${SEED:-42}
 
-INPUT_DIR="${OUTPUT_DIR}/datasculpt_input"
-WORK_DIR="${OUTPUT_DIR}/datasculpt_work"
+DATASCULPT_EMBEDDING_BACKEND=${DATASCULPT_EMBEDDING_BACKEND:-bge_m3}
+DATASCULPT_ALLOW_TEST_BACKEND=${DATASCULPT_ALLOW_TEST_BACKEND:-0}
+DATASCULPT_EMBEDDING_MODEL=${DATASCULPT_EMBEDDING_MODEL:-BAAI/bge-m3}
+DATASCULPT_EMBEDDING_BATCH_SIZE=${DATASCULPT_EMBEDDING_BATCH_SIZE:-4}
+DATASCULPT_EMBEDDING_MAX_LENGTH=${DATASCULPT_EMBEDDING_MAX_LENGTH:-8192}
+DATASCULPT_DEVICES=${DATASCULPT_DEVICES:-auto}
+DATASCULPT_CLUSTER_TARGET_DOCUMENTS=${DATASCULPT_CLUSTER_TARGET_DOCUMENTS:-256}
+DATASCULPT_CLUSTER_ITERATIONS=${DATASCULPT_CLUSTER_ITERATIONS:-5}
+DATASCULPT_CLUSTER_EPSILON=${DATASCULPT_CLUSTER_EPSILON:-0.01}
+
+mkdir -p "${OUTPUT_DIR}"
 PACKED_OUTPUT="${OUTPUT_DIR}/datasculpt_original_${MAX_TOKENS}.jsonl"
 SUMMARY_OUTPUT="${OUTPUT_DIR}/datasculpt_original_summary.csv"
-INPUT_DIR_ABS=$(abs_path "${INPUT_DIR}")
-WORK_DIR_ABS=$(abs_path "${WORK_DIR}")
-DATASCULPT_SRC_ABS="$(abs_path "${DATASCULPT_ROOT}")/src"
+WORK_DIR="${OUTPUT_DIR}/datasculpt_work"
 
-EXPORT_CMD=(
-  python baseline_methods/scripts/export_datasculpt_input.py
-  --documents "${DOCUMENTS}"
-  --output-folder "${INPUT_DIR}"
-  --shard-size "${SHARD_SIZE}"
-  --tokenizer "${TOKENIZER}"
-)
-if [ "${TOKENIZER_LOCAL_FILES_ONLY}" = "1" ]; then
-  EXPORT_CMD+=(--tokenizer-local-files-only)
-fi
-"${EXPORT_CMD[@]}"
-
-case "${DATASCULPT_BACKEND}" in
-  local)
-    LOCAL_CMD=(
-      python baseline_methods/scripts/run_datasculpt_local.py
-      --input-folder "${INPUT_DIR}"
-      --output-folder "${WORK_DIR}/output/data_sculpt"
-      --max-tokens "${MAX_TOKENS}"
-      --tokenizer "${TOKENIZER}"
-      --seed "${DATASCULPT_SEED}"
-      --candidate-pool-size "${DATASCULPT_CANDIDATE_POOL_SIZE}"
-      --group-by "${DATASCULPT_GROUP_BY}"
-    )
-    if [ "${TOKENIZER_LOCAL_FILES_ONLY}" = "1" ]; then
-      LOCAL_CMD+=(--tokenizer-local-files-only)
-    fi
-    "${LOCAL_CMD[@]}"
-    ;;
-  upstream)
-    (
-      cd "${DATASCULPT_SRC_ABS}"
-      PYTHON_BIN="${PYTHON_BIN:-python}" \
-        bash ./run_datasculpt_pipeline.sh \
-        "${MAX_TOKENS}" \
-        "${DELTA}" \
-        "${EPSILON}" \
-        "${ITER_T}" \
-        "${INPUT_DIR_ABS}" \
-        "${WORK_DIR_ABS}"
-    )
-    ;;
-  *)
-    echo "Unknown DATASCULPT_BACKEND='${DATASCULPT_BACKEND}'. Use 'local' or 'upstream'." >&2
-    exit 1
-    ;;
-esac
-
-IMPORT_CMD=(
-  python baseline_methods/scripts/import_datasculpt_output.py
-  --datasculpt-output-folder "${WORK_DIR}/output/data_sculpt"
+CMD=(
+  "${PYTHON_BIN}" baseline_methods/scripts/build_datasculpt_windows.py
   --documents "${DOCUMENTS}"
   --output "${PACKED_OUTPUT}"
-  --max-tokens "${MAX_TOKENS}"
-  --tokenizer "${TOKENIZER}"
-  --edges "${EDGES}"
+  --work-dir "${WORK_DIR}"
   --summary "${SUMMARY_OUTPUT}"
+  --max-tokens "${MAX_TOKENS}"
+  --seed "${SEED}"
+  --tokenizer "${TOKENIZER}"
+  --embedding-backend "${DATASCULPT_EMBEDDING_BACKEND}"
+  --embedding-model "${DATASCULPT_EMBEDDING_MODEL}"
+  --embedding-batch-size "${DATASCULPT_EMBEDDING_BATCH_SIZE}"
+  --embedding-max-length "${DATASCULPT_EMBEDDING_MAX_LENGTH}"
+  --devices "${DATASCULPT_DEVICES}"
+  --cluster-target-documents "${DATASCULPT_CLUSTER_TARGET_DOCUMENTS}"
+  --cluster-iterations "${DATASCULPT_CLUSTER_ITERATIONS}"
+  --cluster-epsilon "${DATASCULPT_CLUSTER_EPSILON}"
 )
-if [ "${TOKENIZER_LOCAL_FILES_ONLY}" = "1" ]; then
-  IMPORT_CMD+=(--tokenizer-local-files-only)
-fi
-"${IMPORT_CMD[@]}"
 
-echo "DataSculpt original baseline complete:"
+if [[ -n "${EDGES}" ]]; then
+  CMD+=(--edges "${EDGES}")
+fi
+if [[ "${TOKENIZER_LOCAL_FILES_ONLY}" == "1" ]]; then
+  CMD+=(--tokenizer-local-files-only)
+fi
+if [[ "${TOKENIZER_TRUST_REMOTE_CODE}" == "1" ]]; then
+  CMD+=(--tokenizer-trust-remote-code)
+fi
+if [[ "${DATASCULPT_ALLOW_TEST_BACKEND}" == "1" ]]; then
+  CMD+=(--allow-test-embedding-backend)
+fi
+
+"${CMD[@]}"
+
+echo "DataSculpt windows ready:"
 echo "  packed:  ${PACKED_OUTPUT}"
 echo "  summary: ${SUMMARY_OUTPUT}"
+echo "  report:  ${WORK_DIR}/run_report.json"

@@ -25,7 +25,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--methods",
         default=(
-            "random,length_aware,same_repo,bm25,semantic,datasculpt_lite,"
+            "random,length_aware,same_repo,bm25,semantic,datasculpt_original,"
             "dependency_aware_full_graph,dependency_aware_hard_then_token_fit,"
             "dependency_aware_hard_then_weak_then_token_fit,"
             "dependency_aware_hard_only,"
@@ -135,32 +135,21 @@ def main() -> None:
 
 
 def _run_datasculpt_original(args: argparse.Namespace, output_path: Path) -> None:
-    if args.edges is None:
-        empty_edges = args.output_dir / "_datasculpt_original_empty_edges.jsonl"
-        empty_edges.write_text("", encoding="utf-8")
-        edges_path = empty_edges
-    else:
-        edges_path = args.edges
-
     env = os.environ.copy()
+    env.setdefault("PYTHON_BIN", sys.executable)
     env.setdefault("TOKENIZER", args.tokenizer)
     if args.tokenizer_local_files_only:
         env["TOKENIZER_LOCAL_FILES_ONLY"] = "1"
-    env.setdefault("DATASCULPT_BACKEND", "local")
-
-    subprocess.run(
-        [
-            "bash",
-            "baseline_methods/scripts/run_datasculpt_original.sh",
-            str(args.input),
-            str(edges_path),
-            str(args.output_dir),
-            "baseline_methods/DataSculpt",
-            str(args.max_tokens),
-        ],
-        check=True,
-        env=env,
-    )
+    command = [
+        "bash",
+        "baseline_methods/scripts/run_datasculpt_original.sh",
+        str(args.input),
+        str(args.output_dir),
+        str(args.max_tokens),
+    ]
+    if args.edges is not None:
+        command.append(str(args.edges))
+    subprocess.run(command, check=True, env=env)
 
     if not output_path.exists():
         raise SystemExit(f"DataSculpt output was not produced: {output_path}")

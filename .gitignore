@@ -9,29 +9,29 @@ __pycache__/
 venv/
 
 # Data and generated artifacts
-data_pipeline/raw/**
-data_pipeline/processed/**
-artifacts/**
+dataset_preparation/downloaded_repositories/**
+dataset_preparation/datasets/**
+dependency_graph/generated_graphs/**
+packing_strategies/outputs/**
+training_server/outputs/**
+evaluation/outputs/**
+archive/generated_artifacts/**
 
 # Keep directory placeholders
-!data_pipeline/raw/
-!data_pipeline/raw/.gitkeep
-!data_pipeline/processed/
-!data_pipeline/processed/.gitkeep
-!artifacts/
-!artifacts/.gitkeep
-!artifacts/local/
-!artifacts/local/.gitkeep
-!artifacts/local/logs/
-!artifacts/local/logs/.gitkeep
-!artifacts/local/outputs/
-!artifacts/local/outputs/.gitkeep
-!artifacts/server/
-!artifacts/server/.gitkeep
-!artifacts/server/outputs/
-!artifacts/server/outputs/.gitkeep
-!artifacts/evaluation/
-!artifacts/evaluation/.gitkeep
+!dataset_preparation/downloaded_repositories/
+!dataset_preparation/downloaded_repositories/.gitkeep
+!dataset_preparation/datasets/
+!dataset_preparation/datasets/.gitkeep
+!dependency_graph/generated_graphs/
+!dependency_graph/generated_graphs/.gitkeep
+!packing_strategies/outputs/
+!packing_strategies/outputs/.gitkeep
+!training_server/outputs/
+!training_server/outputs/.gitkeep
+!evaluation/outputs/
+!evaluation/outputs/.gitkeep
+!archive/generated_artifacts/
+!archive/generated_artifacts/README.md
 
 # OS / editor
 .DS_Store

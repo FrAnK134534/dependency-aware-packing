@@ -78,3 +78,33 @@ def test_build_dependency_edges_adds_non_code_relations_and_weak_labels() -> Non
     assert "definition_usage_relation" in labels
     assert "same_document" in labels
     assert "section_neighbor" in labels
+
+
+def test_build_dependency_edges_workers_match_serial() -> None:
+    docs = [
+        Document(
+            "repo1:README.md",
+            "Use src/model.py.",
+            {"repo": "repo1", "path": "README.md", "source_type": "readme"},
+        ),
+        Document(
+            "repo1:src/model.py",
+            "class Model: pass",
+            {"repo": "repo1", "path": "src/model.py", "source_type": "source"},
+        ),
+        Document(
+            "repo2:README.md",
+            "Use src/trainer.py.",
+            {"repo": "repo2", "path": "README.md", "source_type": "readme"},
+        ),
+        Document(
+            "repo2:src/trainer.py",
+            "class Trainer: pass",
+            {"repo": "repo2", "path": "src/trainer.py", "source_type": "source"},
+        ),
+    ]
+
+    serial = [edge.to_json() for edge in build_dependency_edges(docs, workers=1)]
+    parallel = [edge.to_json() for edge in build_dependency_edges(docs, workers=2)]
+
+    assert parallel == serial

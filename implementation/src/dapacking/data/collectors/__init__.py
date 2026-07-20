@@ -1,9 +1,9 @@
-from dapacking.data.collectors.manifest import ManifestEntry, read_manifest
-from dapacking.data.collectors.pipeline import ExternalCorpusConfig, build_external_documents
+from dapacking.data.collectors.source_list import ExternalSource, read_source_list
+from dapacking.data.collectors.pipeline import ExternalDocumentConfig, build_external_documents
 
 __all__ = [
-    "ExternalCorpusConfig",
-    "ManifestEntry",
+    "ExternalDocumentConfig",
+    "ExternalSource",
     "build_external_documents",
-    "read_manifest",
+    "read_source_list",
 ]

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections import defaultdict
+from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import Any
@@ -55,6 +56,7 @@ def build_dependency_edges(
     weights: dict[str, float] | None = None,
     min_score: float = 0.11,
     include_same_repo_only: bool = False,
+    workers: int = 1,
 ) -> list[DependencyEdge]:
     weights = weights or DEFAULT_WEIGHTS
     edges: list[DependencyEdge] = []
@@ -62,12 +64,30 @@ def build_dependency_edges(
     for document in documents:
         by_group[_document_group_key(document)].append(document)
 
-    for group_documents in by_group.values():
+    group_documents_list = list(by_group.values())
+    if workers > 1 and len(group_documents_list) > 1:
+        jobs = [
+            (group_documents, weights, min_score, include_same_repo_only)
+            for group_documents in group_documents_list
+        ]
+        with ProcessPoolExecutor(max_workers=workers) as executor:
+            for group_edges in executor.map(_group_dependency_edges_job, jobs):
+                edges.extend(group_edges)
+        return edges
+
+    for group_documents in group_documents_list:
         edges.extend(
             _group_dependency_edges(group_documents, weights, min_score, include_same_repo_only)
         )
 
     return edges
+
+
+def _group_dependency_edges_job(
+    job: tuple[list[Document], dict[str, float], float, bool],
+) -> list[DependencyEdge]:
+    documents, weights, min_score, include_same_repo_only = job
+    return _group_dependency_edges(documents, weights, min_score, include_same_repo_only)
 
 
 def _group_dependency_edges(

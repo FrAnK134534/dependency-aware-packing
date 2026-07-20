@@ -110,3 +110,44 @@ def test_soft_dependency_requires_structure_gate_by_default() -> None:
 
     assert gated_edges == []
     assert ungated_edges
+
+
+def test_build_soft_dependency_edges_workers_match_serial() -> None:
+    docs = [
+        Document(
+            "repo1:docs/trainer.md",
+            "Trainer.fit optimizer training loop",
+            {
+                "repo": "repo1",
+                "path": "docs/trainer.md",
+                "source_type": "api_doc",
+                "api_name": "Trainer.fit",
+            },
+        ),
+        Document(
+            "repo1:examples/train.py",
+            "trainer = Trainer()\ntrainer.fit(dataset)",
+            {"repo": "repo1", "path": "examples/train.py", "source_type": "example"},
+        ),
+        Document(
+            "repo2:docs/model.md",
+            "Model.forward inference loop",
+            {
+                "repo": "repo2",
+                "path": "docs/model.md",
+                "source_type": "api_doc",
+                "api_name": "Model.forward",
+            },
+        ),
+        Document(
+            "repo2:examples/model.py",
+            "model = Model()\nmodel.forward(batch)",
+            {"repo": "repo2", "path": "examples/model.py", "source_type": "example"},
+        ),
+    ]
+    config = SoftDependencyConfig(min_soft_score=0.01, require_positive_channels=1)
+
+    serial = [edge.to_json() for edge in build_soft_dependency_edges(docs, config, workers=1)]
+    parallel = [edge.to_json() for edge in build_soft_dependency_edges(docs, config, workers=2)]
+
+    assert parallel == serial

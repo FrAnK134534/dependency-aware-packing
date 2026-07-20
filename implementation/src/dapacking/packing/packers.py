@@ -59,7 +59,11 @@ class BasePacker(ABC):
     ) -> PackedSample:
         content = "\n\n".join(format_document_for_window(doc) for doc in documents)
         token_count = count_tokens(content)
-        dep_score = average_dependency_score(documents, self.config.dependency_weights)
+        dep_score = (
+            average_dependency_score(documents, self.config.dependency_weights)
+            if self.config.method.startswith("dependency_aware_")
+            else 0.0
+        )
         semantic_similarity, redundant_pair_rate = average_semantic_metrics(documents)
         return PackedSample(
             sample_id=f"{self.config.method}_{index:06d}",
@@ -284,112 +288,6 @@ class SemanticPacker(BasePacker):
         if self.config.candidate_pool_size > 0:
             return ranked[: self.config.candidate_pool_size]
         return ranked
-
-
-class DataSculptLitePacker(BasePacker):
-    """Semantic packing with lightweight integrity, efficiency, and redundancy terms."""
-
-    def pack(self, documents: list[Document]) -> list[PackedSample]:
-        documents, truncated_by_docid = self._prepare_documents(documents)
-        remaining = {document.docid: document for document in documents}
-        index = TfidfIndex(documents)
-        doc_indices = {document.docid: idx for idx, document in enumerate(documents)}
-        token_counts = {document.docid: document_window_tokens(document) for document in documents}
-        samples: list[PackedSample] = []
-
-        while remaining:
-            anchor = self._select_anchor(list(remaining.values()), token_counts)
-            del remaining[anchor.docid]
-            current = [anchor]
-            current_tokens = token_counts[anchor.docid]
-
-            while remaining:
-                candidates = same_repo_candidates(anchor, remaining.values())
-                if not candidates:
-                    break
-                candidate, score = self._best_candidate(
-                    current,
-                    candidates,
-                    current_tokens,
-                    index,
-                    doc_indices,
-                    token_counts,
-                )
-                if candidate is None or score < self.config.min_similarity_score:
-                    break
-
-                current.append(candidate)
-                current_tokens += token_counts[candidate.docid]
-                del remaining[candidate.docid]
-
-            samples.append(
-                self._make_sample(
-                    len(samples),
-                    current,
-                    self._sample_truncated_tokens(current, truncated_by_docid),
-                )
-            )
-
-        return samples
-
-    def _select_anchor(self, documents: list[Document], token_counts: dict[str, int]) -> Document:
-        return max(documents, key=lambda doc: token_counts[doc.docid])
-
-    def _best_candidate(
-        self,
-        current: list[Document],
-        candidates: list[Document],
-        current_tokens: int,
-        index: TfidfIndex,
-        doc_indices: dict[str, int],
-        token_counts: dict[str, int],
-    ) -> tuple[Document | None, float]:
-        best_doc: Document | None = None
-        best_score = -1.0
-        anchor = current[0]
-        anchor_repo = anchor.repo
-        current_indices = [doc_indices[document.docid] for document in current]
-        if self.config.candidate_pool_size > 0 and len(candidates) > self.config.candidate_pool_size:
-            anchor_index = doc_indices[anchor.docid]
-            candidates = sorted(
-                candidates,
-                key=lambda candidate: index.cosine(anchor_index, doc_indices[candidate.docid]),
-                reverse=True,
-            )[: self.config.candidate_pool_size]
-
-        for candidate in candidates:
-            candidate_tokens = token_counts[candidate.docid]
-            if current_tokens + candidate_tokens > self.config.max_tokens:
-                continue
-
-            candidate_index = doc_indices[candidate.docid]
-            similarities = [index.cosine(candidate_index, existing_index) for existing_index in current_indices]
-            anchor_similarity = similarities[0]
-            avg_similarity = sum(similarities) / max(len(similarities), 1)
-            max_similarity = max(similarities) if similarities else 0.0
-            if (
-                anchor_similarity < self.config.min_similarity_score
-                and avg_similarity < self.config.min_similarity_score
-            ):
-                continue
-
-            utilization_after = (current_tokens + candidate_tokens) / max(self.config.max_tokens, 1)
-            fit_bonus = 1.0 - abs(0.92 - min(utilization_after, 1.0))
-            same_repo_bonus = 1.0 if anchor_repo and anchor_repo == candidate.repo else 0.0
-            redundancy_penalty = max(0.0, max_similarity - self.config.redundancy_threshold)
-            semantic_score = 0.7 * anchor_similarity + 0.3 * avg_similarity
-            score = (
-                semantic_score
-                + 0.08 * fit_bonus
-                + 0.05 * same_repo_bonus
-                - 0.35 * redundancy_penalty
-            )
-
-            if score > best_score:
-                best_doc = candidate
-                best_score = score
-
-        return best_doc, best_score
 
 
 class DependencyAwarePacker(BasePacker):
@@ -1332,7 +1230,6 @@ def _packer_registry() -> dict[str, type[BasePacker]]:
         "same_repo": SameRepoPacker,
         "bm25": BM25Packer,
         "semantic": SemanticPacker,
-        "datasculpt_lite": DataSculptLitePacker,
         "dependency_aware_full_graph": DependencyAwareFullGraphPacker,
         "dependency_aware_hard_then_token_fit": DependencyAwareHardThenTokenFitPacker,
         "dependency_aware_hard_then_weak_then_token_fit": DependencyAwareHardThenWeakThenTokenFitPacker,

@@ -162,9 +162,9 @@ the filtered high-precision edge file:
 
 ```bash
 python evaluation/scripts/build_dependency_validation.py \
-  --documents data_pipeline/processed/documents.jsonl \
-  --edges data_pipeline/processed/dependency_edges_high_precision.jsonl \
-  --output data_pipeline/processed/dependency_validation.jsonl
+  --documents dataset_preparation/datasets/documents.jsonl \
+  --edges dependency_graph/generated_graphs/dependency_edges_high_precision.jsonl \
+  --output evaluation/outputs/dependency_validation.jsonl
 ```
 
 Pair this with `same_group_non_edge` and `random_cross_group` controls when

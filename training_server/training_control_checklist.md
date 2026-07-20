@@ -1,93 +1,87 @@
-# Training Control Checklist
+# 训练控制变量清单
 
-Use this checklist before running LoRA/QLoRA experiments on the 8-GPU NVLink
-server. The goal is to make packing method the only meaningful variable.
+这份清单用于正式 LoRA/QLoRA 对比实验。核心原则是：除 packing 方法外，
+模型、数据划分、训练 token 数和评测方式都保持一致。
 
-## 1. Dataset And Packing
+## 1. 数据集与 Packing
 
-Record:
+每次实验记录：
 
 ```text
 git_commit:
-repo_set: data_pipeline/configs/datasets/python200_repos.tsv
-local_repo_manifest:
-processed_dataset_dir:
-packed_dataset_dir:
+repo_source_file:
+repository_commit_lock:
+dataset_dir:
+documents_sha256:
+split_groups_sha256:
 packing_method:
+packed_train_file:
+packed_validation_file:
 max_context_tokens:
 max_docs_per_repo:
 tokenizer:
 train_documents:
 validation_documents:
 test_documents:
-train_edges:
-validation_edges:
-test_edges:
+train_edges:                 # 无图 baseline 可留空
+validation_edges:            # 无图 baseline 可留空
 dependency_validation_path:
 ```
 
-Required pre-training checks:
+训练前检查：
 
-- `summary.csv` exists for every packing method.
-- No packed sample exceeds `max_context_tokens`.
-- `tokenizer` is the target model tokenizer, not `simple`.
-- The same train/validation/test split is used for every method.
-- The same total training-token budget is used for every method.
-- `DATASET_CARD.md` exists for the frozen dataset version.
-- High-precision dependency edge files exist for the main setting.
-- A dependency-sensitive validation JSONL has been generated from held-out
-  repositories.
-- Same-group non-edge and random-cross-group context-gain controls have been
-  generated.
-- A packing fairness check has confirmed matched utilization against strong
-  baselines.
+- 每个方法都有 train 和 validation packed JSONL；
+- 没有窗口超过 `max_context_tokens`；
+- packing 使用目标模型 tokenizer，而不是 `simple`；
+- 所有方法使用相同 repo split；
+- 所有方法最终看到相同数量的 active training tokens；
+- `DATASET_CARD.md` 记录 repo 来源、cap、split 和 commit 状态；
+- dependency-aware 方法已经生成对应 split 的 hard、soft、merged edges；
+- 无图 baseline 不需要等待 edges；
+- context-gain validation 只使用 validation repo 构建。
 
-Recommended training candidates:
+建议主实验方法：
 
 ```text
 same_repo
-bm25
+semantic
 datasculpt_original
-dependency_aware_high_precision_hard_only
+dependency_aware_hard_gate_semantic_fill
+dependency_aware_hard_gate_soft_fill
+dependency_aware_selective_hard_gate_soft_fill
 ```
 
-Optional ablation if compute allows:
+DataSculpt 使用单节点本地端口，从 split documents 生成窗口，不读取 edges。
+正式运行必须使用 `BAAI/bge-m3`，并记录 packed JSONL 中的
+`datasculpt_embedding_backend`、`datasculpt_execution` 和运行报告路径。
 
-```text
-dependency_aware_high_precision_same_docs_random_order
-dependency_aware_high_precision_same_docs_reverse_order
-dependency_aware_hard_then_weak_then_token_fit
-dependency_aware_hard_then_token_fit
-dependency_aware_hard_only
-```
+## 2. 模型与 Tokenizer
 
-## 2. Model And Tokenizer
-
-Record:
+记录：
 
 ```text
 base_model_name_or_path:
-tokenizer_name_or_path:
 model_revision_or_commit:
+tokenizer_name_or_path:
 context_length: 8192
 precision:
-flash_attention:
 gradient_checkpointing:
 ```
 
-Controls:
+必须固定：
 
-- Use the same base model for every packing method.
-- Use the same tokenizer for packing and training.
-- Keep context length fixed.
-- Keep special-token handling fixed.
+- 相同基础模型和 revision；
+- 相同 tokenizer；
+- 相同 special token 和 padding 方式；
+- 相同 context length；
+- 相同精度与量化方式。
 
 ## 3. LoRA / QLoRA
 
-Record:
+记录：
 
 ```text
-training_type: lora_or_qlora
+training_type: qlora
 lora_rank:
 lora_alpha:
 lora_dropout:
@@ -96,18 +90,15 @@ quantization:
 bnb_4bit_compute_dtype:
 ```
 
-Controls:
+所有 packing 方法使用完全相同的 LoRA/QLoRA 配置，不针对某个方法单独调参。
 
-- Do not tune LoRA config per packing method.
-- Do not change quantization settings per packing method.
+## 4. 优化器与训练预算
 
-## 4. Optimization
-
-Record:
+记录：
 
 ```text
 max_steps:
-tokens_per_method:
+active_tokens_per_method:
 learning_rate:
 lr_scheduler:
 warmup_ratio_or_steps:
@@ -119,78 +110,115 @@ gradient_accumulation_steps:
 seed:
 ```
 
-Controls:
+控制要求：
 
-- Equal total training tokens across methods.
-- Equal global batch size across methods.
-- Equal validation interval and checkpoint interval.
-- Same random seed unless explicitly running repeated trials.
+- 使用相同 active-token budget，而不仅是相同 step；
+- 使用相同 global batch size；
+- 使用相同 optimizer、学习率和 scheduler；
+- 使用相同验证、保存和日志间隔；
+- 主实验固定 seed，top 方法再增加第二个 seed。
 
-## 5. Hardware And Throughput
+当前 `run_7b_8k_qlora.sh` 默认值是正式配置：
 
-Record:
+```text
+TARGET_ACTIVE_TOKENS=100000000
+MAX_STEPS=空
+MAX_TRAIN_SAMPLES=空
+MAX_VALIDATION_SAMPLES=空
+MICRO_BATCH_SIZE=1
+GRADIENT_ACCUMULATION_STEPS=4
+SEED=42
+```
+
+训练器会对完整 packed JSONL 做预 tokenization，根据每种 packing 的平均
+active tokens/window 自动换算 `max_steps`。每个运行目录的
+`training_budget.json` 会记录目标值、估算值、实际值和偏差。正式比较前确认
+`budget_match=true`，默认允许的离散 optimizer-step 偏差为 0.5%。
+
+smoke run 需要显式传入：
+
+```text
+MAX_STEPS=20
+MAX_TRAIN_SAMPLES=200
+MAX_VALIDATION_SAMPLES=50
+```
+
+## 5. 8 卡硬件环境
+
+记录：
 
 ```text
 gpu_count: 8
 gpu_type:
-nvlink_available: true
+nvlink_available:
 cuda_version:
 driver_version:
 pytorch_version:
-deepspeed_or_accelerate_version:
+transformers_version:
+peft_version:
+bitsandbytes_version:
 tokens_per_second:
 peak_gpu_memory:
 ```
 
-Controls:
+检查：
 
-- Run all compared methods on the same node type.
-- Save throughput because packing changes sequence composition and may affect
-  training speed.
+- 所有对比方法在相同节点类型上运行；
+- `NPROC_PER_NODE=8`；
+- 记录吞吐和显存峰值；
+- smoke 验证 checkpoint 保存与恢复；
+- 不在正式计时区间临时下载模型。
 
-## 6. Validation And Evaluation
+## 6. 训练后评测
 
-Minimum validation before claiming improvement:
+最低评测集合：
 
 ```text
+validation_loss
 long_context_validation_loss
-dependency_sensitive_validation_loss
-passkey_accuracy
-needle_accuracy
-cross_file_completion_or_repobench_subset
+dependency_sensitive_context_gain
+same_group_non_edge_context_gain
+random_cross_group_context_gain
+cross_file_completion_or_RepoBench
 ```
 
-Evaluation controls:
+所有模型使用相同验证记录、prompt、解码参数和 checkpoint 选择规则。
 
-- Use the same validation/evaluation prompts for every trained model.
-- Keep decoding settings fixed.
-- Report both final performance and training efficiency.
-- Report context gain for dependency edges, same-group non-edges, and
-  random cross-group controls.
+## 7. Run 命名与可复现信息
 
-## 7. Run Naming
-
-Recommended run name:
+推荐命名：
 
 ```text
 {date}_{model}_{context}_{packing_method}_{token_budget}_{seed}
 ```
 
-Example:
+示例：
 
 ```text
-2026-05-20_qwen2.5coder7b_8k_depaware_v2strong_100m_seed42
+2026-07-20_qwen2.5coder7b_8k_hard_gate_soft_fill_100m_seed42
 ```
 
-## 8. Before Starting The 8-GPU Run
+输出目录至少保存：
 
-Confirm:
+```text
+git commit
+完整命令
+环境版本
+packing summary 路径
+训练参数
+训练日志
+final adapter
+评测结果
+```
 
-- The repo is clean or the current diff is saved.
-- The current commit hash is written into the run directory.
-- `summary.csv` has acceptable utilization and strong-edge coverage.
-- Cap sensitivity does not remove the dependency-aware advantage.
-- Context-gain controls exist and are scored with the same script.
-- A tiny smoke run has completed successfully.
-- The first full run is `random` or another baseline, not only the proposed
-  method.
+## 8. 启动正式训练前
+
+- 当前代码已经 commit，或完整 diff 已保存；
+- repo commit lock 已记录；
+- split 无 repo 重叠；
+- packed JSONL 使用目标 tokenizer；
+- summary 的 utilization 和 redundancy 合理；
+- dependency 方法的 graph quality 已检查；
+- baseline 与主方法使用相同 active-token budget；
+- 至少完成一次 20-step 8 卡 smoke；
+- 第一轮正式运行包含 baseline，而不是只运行提出的方法。

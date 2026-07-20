@@ -20,6 +20,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--output", required=True, type=Path, help="Output dependency edges JSONL.")
     parser.add_argument("--min-score", type=float, default=0.11)
     parser.add_argument("--include-same-repo-only", action="store_true")
+    parser.add_argument("--workers", type=int, default=16, help="Parallel worker processes by group.")
     return parser.parse_args()
 
 
@@ -30,10 +31,12 @@ def main() -> None:
         documents,
         min_score=args.min_score,
         include_same_repo_only=args.include_same_repo_only,
+        workers=args.workers,
     )
     write_dependency_edges(args.output, edges)
     print(f"documents={len(documents)}")
     print(f"edges={len(edges)}")
+    print(f"workers={args.workers}")
     print(f"output={args.output}")
 
 

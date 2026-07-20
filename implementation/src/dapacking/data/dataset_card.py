@@ -15,7 +15,7 @@ def render_dataset_card(
     documents: list[Document],
     edges: list[DependencyEdge] | None = None,
     split_dir: str | Path | None = None,
-    source_manifest: str = "",
+    source_list: str = "",
 ) -> str:
     edges = edges or []
     lines = [
@@ -28,7 +28,7 @@ def render_dataset_card(
         "",
         "## Sources",
         "",
-        f"- source_manifest: `{source_manifest or 'not_recorded'}`",
+        f"- source_list: `{source_list or 'not_recorded'}`",
         f"- documents: {len(documents)}",
         f"- groups: {len({_group_value(document) for document in documents})}",
         f"- edges: {len(edges)}",

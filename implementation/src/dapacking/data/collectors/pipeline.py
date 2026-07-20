@@ -5,7 +5,7 @@ from pathlib import Path
 from urllib.parse import urljoin, urlparse
 
 from dapacking.data.collectors.html import extract_html
-from dapacking.data.collectors.manifest import ManifestEntry, read_manifest
+from dapacking.data.collectors.source_list import ExternalSource, read_source_list
 from dapacking.data.collectors.pdf import read_pdf_pages
 from dapacking.data.collectors.sectioning import Section, section_markdown, section_pages, section_text
 from dapacking.data.collectors.text import read_text_file
@@ -13,7 +13,7 @@ from dapacking.data.documents import Document
 
 
 @dataclass(frozen=True)
-class ExternalCorpusConfig:
+class ExternalDocumentConfig:
     base_dir: Path | None = None
     fetch_urls: bool = False
     follow_same_domain_once: bool = False
@@ -22,12 +22,12 @@ class ExternalCorpusConfig:
 
 
 def build_external_documents(
-    manifest_path: str | Path,
-    config: ExternalCorpusConfig | None = None,
+    source_list_path: str | Path,
+    config: ExternalDocumentConfig | None = None,
 ) -> list[Document]:
-    manifest_path = Path(manifest_path)
-    config = config or ExternalCorpusConfig(base_dir=manifest_path.parent)
-    entries = read_manifest(manifest_path)
+    source_list_path = Path(source_list_path)
+    config = config or ExternalDocumentConfig(base_dir=source_list_path.parent)
+    entries = read_source_list(source_list_path)
 
     documents: list[Document] = []
     for entry in entries:
@@ -35,7 +35,7 @@ def build_external_documents(
     return documents
 
 
-def _documents_for_entry(entry: ManifestEntry, config: ExternalCorpusConfig) -> list[Document]:
+def _documents_for_entry(entry: ExternalSource, config: ExternalDocumentConfig) -> list[Document]:
     if entry.source_kind == "local_markdown":
         text = read_text_file(_local_path(entry, config))
         sections = section_markdown(text, entry.title)
@@ -66,7 +66,7 @@ def _documents_for_entry(entry: ManifestEntry, config: ExternalCorpusConfig) -> 
     raise ValueError(f"Unsupported source_kind: {entry.source_kind}")
 
 
-def _documents_for_url(entry: ManifestEntry, config: ExternalCorpusConfig) -> list[Document]:
+def _documents_for_url(entry: ExternalSource, config: ExternalDocumentConfig) -> list[Document]:
     html = _fetch_url(entry.location, config.request_timeout)
     extracted = extract_html(html, entry.title)
     documents = _sections_to_documents(
@@ -88,7 +88,7 @@ def _documents_for_url(entry: ManifestEntry, config: ExternalCorpusConfig) -> li
         if urlparse(link).netloc != source_domain:
             continue
         followed += 1
-        child_entry = ManifestEntry(
+        child_entry = ExternalSource(
             source_id=f"{entry.source_id}_linked_{followed}",
             source_kind="url_html",
             location=link,
@@ -117,7 +117,7 @@ def _documents_for_url(entry: ManifestEntry, config: ExternalCorpusConfig) -> li
 
 
 def _sections_to_documents(
-    entry: ManifestEntry,
+    entry: ExternalSource,
     sections: list[Section],
     extra_metadata: dict[str, object] | None = None,
     title: str | None = None,
@@ -162,7 +162,7 @@ def _sections_to_documents(
     return documents
 
 
-def _local_path(entry: ManifestEntry, config: ExternalCorpusConfig) -> Path:
+def _local_path(entry: ExternalSource, config: ExternalDocumentConfig) -> Path:
     path = Path(entry.location)
     if not path.is_absolute() and config.base_dir:
         path = config.base_dir / path
