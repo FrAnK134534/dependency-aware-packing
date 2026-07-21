@@ -429,7 +429,12 @@ cat training_server/outputs/qwen7b_8k_hard_gate_soft_fill_100m_seed42/training_b
 `budget_match=true` 表示实际 active tokens 与 100M 目标的偏差没有超过 0.5%。
 不同方法的正式结果只能在这个检查通过后比较。
 
-## 13. 构建并计算 context gain
+## 13. 构建、计算并汇总 context gain
+
+### 13.1 构建公用评测输入
+
+下面两个文件只需要构建一次。后续所有训练方法都必须使用这两个
+完全相同的评测输入，否则 context gain 不能公平比较。
 
 ```bash
 mkdir -p evaluation/outputs/repo_main
@@ -446,14 +451,122 @@ python evaluation/scripts/build_context_gain_controls.py \
   --output evaluation/outputs/repo_main/context_gain_controls.jsonl \
   --tokenizer Qwen/Qwen2.5-Coder-7B \
   --max-examples-per-control 200
+```
+
+`dependency_validation.jsonl` 保存真实 dependency pair；
+`context_gain_controls.jsonl` 保存 `same_group_non_edge` 和
+`random_cross_group` 两类负控。
+
+### 13.2 对一个训练后模型计算 context gain
+
+先设置方法名和 adapter 路径。下面以 semantic baseline 为例：
+
+```bash
+METHOD=semantic
+ADAPTER_DIR=training_server/outputs/qwen7b_8k_semantic_100m_seed42/final_adapter
 
 python evaluation/scripts/score_dependency_validation.py \
   --model Qwen/Qwen2.5-Coder-7B \
-  --adapter training_server/outputs/qwen7b_8k_hard_gate_soft_fill_100m_seed42/final_adapter \
+  --adapter "$ADAPTER_DIR" \
   --input evaluation/outputs/repo_main/dependency_validation.jsonl \
-  --output evaluation/outputs/qwen7b_8k_hard_gate_soft_fill_100m_seed42_context_gain.jsonl \
+  --output "evaluation/outputs/qwen7b_8k_${METHOD}_100m_seed42_context_gain.jsonl" \
   --bf16
+
+python evaluation/scripts/score_dependency_validation.py \
+  --model Qwen/Qwen2.5-Coder-7B \
+  --adapter "$ADAPTER_DIR" \
+  --input evaluation/outputs/repo_main/context_gain_controls.jsonl \
+  --output "evaluation/outputs/qwen7b_8k_${METHOD}_100m_seed42_control_gain.jsonl" \
+  --bf16
+
+python evaluation/scripts/summarize_context_gain.py \
+  --input "${METHOD}=evaluation/outputs/qwen7b_8k_${METHOD}_100m_seed42_context_gain.jsonl" \
+  --input "${METHOD}=evaluation/outputs/qwen7b_8k_${METHOD}_100m_seed42_control_gain.jsonl" \
+  --output-csv "evaluation/outputs/qwen7b_8k_${METHOD}_100m_seed42_context_gain_summary.csv" \
+  --output-md "evaluation/outputs/qwen7b_8k_${METHOD}_100m_seed42_context_gain_summary.md"
+
+cat "evaluation/outputs/qwen7b_8k_${METHOD}_100m_seed42_context_gain_summary.md"
 ```
+
+这四步使用同一个 `METHOD`，因此不需要手工重复修改输入和输出
+文件名。对每个样本，基础计算是：
+
+```text
+context_gain = loss_without_dependency - loss_with_dependency
+```
+
+`context_gain > 0` 表示加入候选上下文后，模型预测目标文档的
+token-level loss 降低；数值越大，该上下文对这个样本的帮助越大。
+
+汇总报告的主要指标如下：
+
+| 指标 | 计算与含义 | 如何解读 |
+|---|---|---|
+| `N` | 参与统计的样本数 | 太少时结论不稳定，分 relation 结果尤其要检查 |
+| `Mean` | 所有样本 context gain 的算术平均 | 越高越好，但容易被少数极端样本拉高 |
+| `95% CI` | 对 mean 做 2000 次 bootstrap 重采样得到的 95% 置信区间 | 整个区间高于 0 说明该方法在当前样本上有稳定正增益；这不等于方法间的配对显著性检验 |
+| `Median` | context gain 的中位数 | 表示“典型样本”的效果，对极端值不敏感 |
+| `Trimmed mean` | 去掉最高和最低各 5% 样本后的平均值 | 若它远低于 mean，说明平均增益主要来自少数大增益样本 |
+| `Token-weighted` | 按每个目标文档的有效 token 数对 gain 加权 | 避免极短样本和长样本在整体 token 效果上拥有完全相同的权重 |
+| `Positive rate` | `context_gain > 0` 的样本比例 | 越高说明改善覆盖的样本越广，而不是只改善少数样本 |
+| `Macro relation mean` | 先分别计算每种 relation 的 mean，再对 relation 等权平均 | 避免样本数多的 relation 完全主导总体结论 |
+| `Relation breakdown` | 分 `import`、`test_source`、`hyperlink` 等关系单独统计 | 用于找出哪些 dependency 真正有效，哪些关系噪声较大 |
+| `Specific margin` | dependency mean 减去 `same_group_non_edge` mean | 大于 0 才更能说明优势来自具体 dependency，而不只是同 repo 上下文 |
+| `same_group_non_edge` | 与目标同 repo/group，但图中没有 dependency edge 的对照样本 | 控制“只要来自同一 repo 就有帮助”的混淆因素 |
+| `random_cross_group` | 从其他 repo/group 随机选取的对照样本 | 表示几乎没有结构关系时的 context-gain 底线 |
+
+在 CSV 中还会保存 `mean_loss_without_dependency`、
+`mean_loss_with_dependency`、标准差、P05/P95、最小/最大值和目标 token 总数，
+便于后续做更细的误差分析。不能只看一个 mean 就判定方法有效；
+至少应同时检查 CI、median、trimmed mean、positive rate 和
+specific margin。
+
+评测 dependency-aware 方法时，只替换这两行，然后重复上面两条
+打分命令和汇总命令：
+
+```bash
+METHOD=hard_gate_soft_fill
+ADAPTER_DIR=training_server/outputs/qwen7b_8k_hard_gate_soft_fill_100m_seed42/final_adapter
+```
+
+DataSculpt 同理：
+
+```bash
+METHOD=datasculpt_original
+ADAPTER_DIR=training_server/outputs/qwen7b_8k_datasculpt_original_100m_seed42/final_adapter
+```
+
+每个方法都会产生两个原始打分结果和两个汇总文件：
+
+```text
+qwen7b_8k_<method>_100m_seed42_context_gain.jsonl
+qwen7b_8k_<method>_100m_seed42_control_gain.jsonl
+qwen7b_8k_<method>_100m_seed42_context_gain_summary.csv
+qwen7b_8k_<method>_100m_seed42_context_gain_summary.md
+```
+
+### 13.3 生成多方法对比报告
+
+当 semantic、DataSculpt 和 dependency-aware 都完成两类打分后，执行：
+
+```bash
+python evaluation/scripts/summarize_context_gain.py \
+  --input semantic=evaluation/outputs/qwen7b_8k_semantic_100m_seed42_context_gain.jsonl \
+  --input semantic=evaluation/outputs/qwen7b_8k_semantic_100m_seed42_control_gain.jsonl \
+  --input datasculpt=evaluation/outputs/qwen7b_8k_datasculpt_original_100m_seed42_context_gain.jsonl \
+  --input datasculpt=evaluation/outputs/qwen7b_8k_datasculpt_original_100m_seed42_control_gain.jsonl \
+  --input dependency=evaluation/outputs/qwen7b_8k_hard_gate_soft_fill_100m_seed42_context_gain.jsonl \
+  --input dependency=evaluation/outputs/qwen7b_8k_hard_gate_soft_fill_100m_seed42_control_gain.jsonl \
+  --output-csv evaluation/outputs/context_gain_method_comparison.csv \
+  --output-md evaluation/outputs/context_gain_method_comparison.md
+
+cat evaluation/outputs/context_gain_method_comparison.md
+```
+
+同一方法的 dependency 文件和 control 文件使用相同 `NAME=PATH` 中的
+`NAME`，汇总脚本会将它们组合，但不会把 control 记录混入 dependency
+均值。正式比较前还必须确认各方法使用相同的评测 sample IDs、
+base model、tokenizer、训练 active-token budget 和 seed。
 
 ## 最后检查
 
@@ -463,4 +576,7 @@ python evaluation/scripts/score_dependency_validation.py \
 - train、validation、test 不能共享 repo；
 - packing 和训练必须使用同一个 tokenizer；
 - 正式比较必须对齐 active training tokens；
+- context gain 必须使用相同的 dependency/control 样本；
+- 不只看 mean，还要同时看 CI、median、trimmed mean、positive rate 和
+  specific margin；
 - 生成数据、packed JSONL、日志和 checkpoint 不提交 Git。
