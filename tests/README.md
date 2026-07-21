@@ -20,6 +20,7 @@ test_repository_documents.py Repository-file filtering and role classification.
 test_graph_quality.py       Dependency graph quality reporting.
 test_pipeline_io_docs.py    Pipeline IO guide coverage.
 test_validation.py          Dependency-sensitive validation records.
+test_context_gain_summary.py Robust context-gain aggregation and controls.
 test_collectors.py          External document collectors.
 test_datasculpt_baseline.py DataSculpt adapter behavior.
 test_tokenization.py        Simple/HF tokenizer policy.

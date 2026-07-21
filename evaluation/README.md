@@ -29,6 +29,7 @@ scripts/check_packing_fairness.py
 scripts/build_dependency_validation.py
 scripts/build_context_gain_controls.py
 scripts/score_dependency_validation.py
+scripts/summarize_context_gain.py
 ```
 
 Cap-sensitivity summary helpers are archived under `archive/legacy_scripts/`.
@@ -49,3 +50,17 @@ The fairness check compares neutral construction metrics such as token
 utilization and redundancy. Baselines do not need dependency edges to generate
 their windows. Graph-based coverage is analyzed separately for dependency-aware
 methods or as an optional post-hoc diagnostic.
+
+Summarize one or more scored context-gain files with robust and relation-level
+statistics:
+
+```bash
+python evaluation/scripts/summarize_context_gain.py \
+  --input semantic=evaluation/outputs/qwen7b_8k_semantic_100m_seed42_context_gain.jsonl \
+  --output-csv evaluation/outputs/context_gain_summary.csv \
+  --output-md evaluation/outputs/context_gain_summary.md
+```
+
+Repeat `--input NAME=PATH` to compare methods. Dependency and control outputs
+for the same model may use the same `NAME`; the script combines them and reports
+the same-group specific margin without mixing controls into the dependency mean.
