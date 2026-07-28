@@ -14,6 +14,8 @@ def read_jsonl(
     *,
     show_progress: bool = False,
     progress_desc: str = "read JSONL",
+    progress_position: int | None = None,
+    progress_leave: bool = True,
 ) -> list[dict]:
     records: list[dict] = []
     with Path(path).open("r", encoding="utf-8") as handle:
@@ -23,6 +25,8 @@ def read_jsonl(
             unit="line",
             disable=not show_progress,
             dynamic_ncols=True,
+            position=progress_position,
+            leave=progress_leave,
             mininterval=1.0,
         )
         for line_no, line in enumerate(lines, start=1):
@@ -41,12 +45,16 @@ def read_documents(
     *,
     show_progress: bool = False,
     progress_desc: str = "read documents",
+    progress_position: int | None = None,
+    progress_leave: bool = True,
 ) -> list[Document]:
     documents: list[Document] = []
     for record in read_jsonl(
         path,
         show_progress=show_progress,
         progress_desc=progress_desc,
+        progress_position=progress_position,
+        progress_leave=progress_leave,
     ):
         documents.append(
             Document(

@@ -51,13 +51,26 @@ python packing_strategies/scripts/run_packing_matrix.py \
   --input tests/fixtures/dataset_preparation/code_documents.jsonl \
   --output-dir packing_strategies/outputs/example \
   --methods random,same_repo,bm25,semantic \
+  --method-workers 4 \
+  --intra-method-workers 16 \
   --max-tokens 512 \
   --summary packing_strategies/outputs/example/summary.csv
 ```
 
-Progress bars are enabled by default. The outer bar tracks completed methods,
-ordinary packers report processed documents, and DataSculpt reports its
-preparation, embedding, clustering, allocation, and output stages. Use
-`--no-progress` to disable all bars, including the DataSculpt subprocess.
+Progress bars are enabled by default. When ordinary methods run concurrently,
+each method keeps a separate terminal row and changes its stage label while it
+reads documents, prepares tokens, builds an index where applicable, packs,
+writes, and summarizes windows. DataSculpt reports its preparation, embedding,
+clustering, allocation, and output stages. Use `--no-progress` to disable all
+bars, including the DataSculpt subprocess.
+
+`--method-workers` controls how many methods run concurrently.
+`--intra-method-workers` controls each ordinary method internally and accepts
+`1` through `16`. Document truncation/counting uses order-preserving threads;
+BM25 and TF-IDF semantic packing additionally distribute independent
+repositories across worker processes, then deterministically merge the
+windows. `random` and `same_repo` keep their global ordering logic serial but
+share the same threaded document-preparation path. Parallel and serial runs
+therefore produce identical JSONL for the same input, tokenizer, and seed.
 
 Next module: `training_server/`.

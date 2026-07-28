@@ -3,6 +3,8 @@ from __future__ import annotations
 import math
 from collections import Counter
 
+from tqdm.auto import tqdm
+
 from dapacking.data.documents import Document
 from dapacking.utils.tokenization import tokenize
 
@@ -14,10 +16,26 @@ class TfidfIndex:
         self,
         documents: list[Document],
         max_terms_per_document: int = 256,
+        *,
+        show_progress: bool = False,
+        progress_desc: str = "build TF-IDF index",
+        progress_position: int | None = None,
     ) -> None:
         self.documents = documents
         self.max_terms_per_document = max_terms_per_document
-        self.term_counts = [self._term_counts(document) for document in documents]
+        self.term_counts = [
+            self._term_counts(document)
+            for document in tqdm(
+                documents,
+                desc=progress_desc,
+                unit="doc",
+                disable=not show_progress,
+                dynamic_ncols=True,
+                leave=False,
+                position=progress_position,
+                mininterval=1.0,
+            )
+        ]
         self.document_frequencies = self._document_frequencies()
         self.vectors = [self._tfidf_vector(counts) for counts in self.term_counts]
         self.norms = [

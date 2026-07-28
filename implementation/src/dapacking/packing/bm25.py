@@ -3,16 +3,39 @@ from __future__ import annotations
 import math
 from collections import Counter
 
+from tqdm.auto import tqdm
+
 from dapacking.data.documents import Document
 from dapacking.utils.tokenization import tokenize
 
 
 class BM25Index:
-    def __init__(self, documents: list[Document], k1: float = 1.5, b: float = 0.75) -> None:
+    def __init__(
+        self,
+        documents: list[Document],
+        k1: float = 1.5,
+        b: float = 0.75,
+        *,
+        show_progress: bool = False,
+        progress_desc: str = "build BM25 index",
+        progress_position: int | None = None,
+    ) -> None:
         self.documents = documents
         self.k1 = k1
         self.b = b
-        self.doc_tokens = [tokenize(document.content) for document in documents]
+        self.doc_tokens = [
+            tokenize(document.content)
+            for document in tqdm(
+                documents,
+                desc=progress_desc,
+                unit="doc",
+                disable=not show_progress,
+                dynamic_ncols=True,
+                leave=False,
+                position=progress_position,
+                mininterval=1.0,
+            )
+        ]
         self.term_freqs = [Counter(tokens) for tokens in self.doc_tokens]
         self.doc_lengths = [len(tokens) for tokens in self.doc_tokens]
         self.avg_doc_length = sum(self.doc_lengths) / max(len(self.doc_lengths), 1)

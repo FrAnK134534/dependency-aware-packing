@@ -55,6 +55,7 @@ python -m pip install -e ".[dev,tokenizer,datasculpt]"
 TOKENIZER=Qwen/Qwen2.5-Coder-7B \
 CUDA_VISIBLE_DEVICES=0,1,2,3,4,5,6,7 \
 DATASCULPT_DEVICES=cuda:0,cuda:1,cuda:2,cuda:3,cuda:4,cuda:5,cuda:6,cuda:7 \
+DATASCULPT_EMBEDDING_BATCH_SIZE=4 \
 bash baseline_methods/scripts/run_datasculpt_original.sh \
   dataset_preparation/datasets/repo_main/splits/train_docs.jsonl \
   packing_strategies/outputs/repo_main/train_8192_datasculpt_original \
@@ -66,6 +67,7 @@ bash baseline_methods/scripts/run_datasculpt_original.sh \
 ```bash
 TOKENIZER=Qwen/Qwen2.5-Coder-7B \
 DATASCULPT_DEVICES=auto \
+DATASCULPT_EMBEDDING_BATCH_SIZE=4 \
 bash baseline_methods/scripts/run_datasculpt_original.sh \
   dataset_preparation/datasets/repo_main/splits/validation_docs.jsonl \
   packing_strategies/outputs/repo_main/validation_8192_datasculpt_original \

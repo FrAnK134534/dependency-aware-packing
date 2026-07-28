@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import multiprocessing
 import os
 import subprocess
 import sys
@@ -85,7 +86,17 @@ def parse_args() -> argparse.Namespace:
         default=min(4, os.cpu_count() or 1),
         help=(
             "Packing methods to run concurrently. Defaults to at most 4 CPU processes; "
-            "use 1 for sequential execution and per-document progress bars."
+            "concurrent ordinary methods keep separate progress-bar rows."
+        ),
+    )
+    parser.add_argument(
+        "--intra-method-workers",
+        type=int,
+        default=1,
+        help=(
+            "Workers inside each ordinary packing method (1-16). Document preparation "
+            "uses ordered threads; BM25 and semantic additionally pack repositories in "
+            "separate processes before deterministic global merging."
         ),
     )
     parser.add_argument("--no-progress", action="store_true", help="Disable packing progress bars.")
@@ -115,9 +126,11 @@ class PackingJob:
     tokenizer: str
     tokenizer_local_files_only: bool
     tokenizer_trust_remote_code: bool
+    intra_method_workers: int
     edges_path: Path | None
     allowed_dependency_labels: tuple[str, ...] | None
     show_progress: bool
+    progress_position: int
 
     @property
     def output_path(self) -> Path:
@@ -138,7 +151,7 @@ def main() -> None:
     args.output_dir.mkdir(parents=True, exist_ok=True)
     relation_config = load_relation_config(args.relation_config) if args.relation_config else None
     effective_workers = min(args.method_workers, len(methods))
-    inner_progress = not args.no_progress and effective_workers == 1
+    inner_progress = not args.no_progress
     jobs = [
         PackingJob(
             method=method,
@@ -153,18 +166,22 @@ def main() -> None:
             tokenizer=args.tokenizer,
             tokenizer_local_files_only=args.tokenizer_local_files_only,
             tokenizer_trust_remote_code=args.tokenizer_trust_remote_code,
+            intra_method_workers=args.intra_method_workers,
             edges_path=args.edges,
             allowed_dependency_labels=(
                 relation_config.allowed_relations if relation_config else None
             ),
             show_progress=inner_progress,
+            progress_position=index if effective_workers > 1 else 1,
         )
-        for method in methods
+        for index, method in enumerate(methods)
     ]
 
     _print_progress_message(
         f"[START] stage=packing_matrix methods={len(methods)} "
-        f"method_workers={effective_workers} input={args.input} output_dir={args.output_dir}",
+        f"method_workers={effective_workers} "
+        f"intra_method_workers={args.intra_method_workers} "
+        f"input={args.input} output_dir={args.output_dir}",
         show_progress=not args.no_progress,
     )
     results, failures = _run_packing_jobs(
@@ -206,6 +223,11 @@ def _validate_inputs(args: argparse.Namespace) -> list[str]:
         raise FileNotFoundError(f"relation config does not exist: {args.relation_config}")
     if args.method_workers < 1:
         raise ValueError(f"method_workers must be at least 1, got {args.method_workers}")
+    if not 1 <= args.intra_method_workers <= 16:
+        raise ValueError(
+            "intra_method_workers must be between 1 and 16, got "
+            f"{args.intra_method_workers}"
+        )
     if args.progress_heartbeat_seconds <= 0:
         raise ValueError(
             "progress heartbeat must be greater than zero, got "
@@ -240,7 +262,7 @@ def _run_packing_jobs(
         total=len(jobs),
         desc="packing methods",
         unit="method",
-        disable=not show_progress,
+        disable=not show_progress or workers > 1,
         dynamic_ncols=True,
         position=0,
         mininterval=1.0,
@@ -263,13 +285,17 @@ def _run_packing_jobs(
                 progress.update()
             return results, failures
 
-        with ProcessPoolExecutor(max_workers=workers) as executor:
+        executor_kwargs: dict[str, Any] = {}
+        if show_progress:
+            progress_lock = multiprocessing.RLock()
+            tqdm.set_lock(progress_lock)
+            executor_kwargs = {
+                "initializer": _initialize_progress_worker,
+                "initargs": (progress_lock,),
+            }
+        with ProcessPoolExecutor(max_workers=workers, **executor_kwargs) as executor:
             futures = {}
             for job in jobs:
-                _print_progress_message(
-                    f"[START] method={job.method} output={job.output_path}",
-                    show_progress=show_progress,
-                )
                 futures[executor.submit(_run_packing_job, job)] = job
 
             pending = set(futures)
@@ -313,6 +339,8 @@ def _run_packing_job(job: PackingJob) -> PackingJobResult:
                 job.input_path,
                 show_progress=job.show_progress,
                 progress_desc=f"{job.method}: read documents",
+                progress_position=job.progress_position,
+                progress_leave=False,
             )
             packer = build_packer(
                 PackingConfig(
@@ -326,10 +354,11 @@ def _run_packing_job(job: PackingJob) -> PackingJobResult:
                     tokenizer_name=job.tokenizer,
                     tokenizer_local_files_only=job.tokenizer_local_files_only,
                     tokenizer_trust_remote_code=job.tokenizer_trust_remote_code,
+                    intra_method_workers=job.intra_method_workers,
                     dependency_edges_path=str(job.edges_path) if job.edges_path else None,
                     allowed_dependency_labels=job.allowed_dependency_labels,
                     show_progress=job.show_progress,
-                    progress_position=1,
+                    progress_position=job.progress_position,
                 )
             )
             samples = packer.pack(documents)
@@ -342,7 +371,7 @@ def _run_packing_job(job: PackingJob) -> PackingJobResult:
                     disable=not job.show_progress,
                     dynamic_ncols=True,
                     leave=False,
-                    position=1,
+                    position=job.progress_position,
                     mininterval=1.0,
                 ),
             )
@@ -351,6 +380,8 @@ def _run_packing_job(job: PackingJob) -> PackingJobResult:
             job.edges_path,
             show_progress=job.show_progress,
             progress_desc=f"{job.method}: summarize",
+            progress_position=job.progress_position,
+            progress_leave=False,
         )
     except Exception as exc:
         raise RuntimeError(
@@ -386,6 +417,10 @@ def _run_datasculpt_original(job: PackingJob) -> None:
 
     if not job.output_path.exists():
         raise FileNotFoundError(f"DataSculpt output was not produced: {job.output_path}")
+
+
+def _initialize_progress_worker(progress_lock: Any) -> None:
+    tqdm.set_lock(progress_lock)
 
 
 def _report_method_success(result: PackingJobResult, show_progress: bool) -> None:

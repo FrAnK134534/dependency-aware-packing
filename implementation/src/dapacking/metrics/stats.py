@@ -88,11 +88,15 @@ def summarize_packed_file(
     *,
     show_progress: bool = False,
     progress_desc: str = "summarize packed windows",
+    progress_position: int | None = None,
+    progress_leave: bool = True,
 ) -> PackingSummary:
     records = read_jsonl(
         path,
         show_progress=show_progress,
         progress_desc=f"{progress_desc}: read windows",
+        progress_position=progress_position,
+        progress_leave=progress_leave,
     )
     if not records:
         return PackingSummary(str(path), "unknown", 0, 0, 0.0, 0.0, 0.0, 0.0, 0.0)

@@ -212,6 +212,16 @@ wc -l dataset_preparation/datasets/repo_main/splits/{train,validation,test}_docs
 `random`、`same_repo`、`bm25` 和 `semantic` 只读取 split documents，不读取
 dependency edges，因此可以在构图之前执行。
 
+这一步不能仅靠增加 CUDA 显存加速。当前四种方法分别由随机排序、repo
+分桶、BM25 和 TF-IDF 构成，Qwen tokenizer 也由 CPU 上的 Hugging Face fast
+tokenizer 执行。把 `semantic` 临时替换成 BGE-M3 dense embedding 会改变
+baseline 定义，不能作为同一个方法的“GPU 版本”。正式提速方式是保留
+`--method-workers 4`，让四个方法按 CPU 进程并行，同时设置
+`--intra-method-workers 16`：四种方法的 document 截断与 token counting
+使用保持输入顺序的线程；BM25 和 TF-IDF semantic 还会按 repo 分给最多 16
+个进程，再按原始全局 anchor 顺序确定性合并。`random` 和 `same_repo` 的
+全局排序/装箱仍保持串行，避免改变 baseline 定义。不要为这一步占用 GPU。
+
 这里的 `random` 是随机打乱 documents 后顺序填充训练窗口的 packing
 baseline，用作低下界。它不同于 context-gain 中的 `random_cross_group`
 负对照，也不同于 dependency-aware 方法的 same-documents random-order 消融。
@@ -226,6 +236,7 @@ for SPLIT in train validation; do
     --output-dir "packing_strategies/outputs/repo_main/${SPLIT}_${CONTEXT_TOKENS}_docs_only" \
     --methods random,same_repo,bm25,semantic \
     --method-workers 4 \
+    --intra-method-workers 16 \
     --progress-heartbeat-seconds 60 \
     --max-tokens "${CONTEXT_TOKENS}" \
     --tokenizer Qwen/Qwen2.5-Coder-7B \
@@ -233,10 +244,15 @@ for SPLIT in train validation; do
 done
 ```
 
-四种 baseline 会并行执行。外层进度条显示完成方法数；若 60 秒内没有方法
-结束，脚本会输出 `[PROGRESS]`，列出仍在运行的方法和累计时间。某个方法
-失败时会明确输出方法名、输入和输出路径，并保留其他已成功方法的结果以及
-`summary.partial.csv`，但整个命令返回非零状态。
+四种 baseline 会并行执行，每个方法内部最多使用 16 workers；实际进程数还受
+repo 数量限制。缺少 repo metadata 或只有一个 repo 时，BM25/semantic 会安全
+回退为原串行装箱，但 document 预处理仍使用线程。终端会为 `random`、
+`same_repo`、`bm25`、`semantic` 各保留一行进度条，并在同一行切换
+`read documents`、`prepare`、`BM25/TF-IDF index`、`repo pack`、`pack`、
+`write windows` 和 `summarize` 阶段，不再只显示长期停在 `0/4` 的方法级
+总进度。若 60 秒内没有方法结束，脚本仍会输出 `[PROGRESS]`，列出仍在运行的
+方法和累计时间。某个方法失败时会明确输出方法名、输入和输出路径，并保留
+其他已成功方法的结果以及 `summary.partial.csv`，但整个命令返回非零状态。
 
 检查：
 
@@ -260,18 +276,22 @@ DataSculpt 不需要 dependency edges，因此可以和第 4 步的无图 baseli
 
 ### 5.1 公共环境
 
-先确认 8 张卡均可见。第一次正式运行建议从每卡 embedding batch size 1 开始，
-确认显存后再统一提高到 2 或 4：
+先确认 8 张卡均可见。本服务器显存充足，先把 FlagEmbedding 调用的
+embedding batch size 设为 4；如果监控显示每张卡的峰值显存仍低于约 60%，
+可以在正式生成前单独试 8。确定后 train 与 validation 必须使用相同 batch
+size，不能在生成过程中改变：
 
 ```bash
 export CUDA_VISIBLE_DEVICES=0,1,2,3,4,5,6,7
 export DATASCULPT_DEVICES=cuda:0,cuda:1,cuda:2,cuda:3,cuda:4,cuda:5,cuda:6,cuda:7
-export DATASCULPT_EMBEDDING_BATCH_SIZE=1
+export DATASCULPT_EMBEDDING_BATCH_SIZE=4
 export DATASCULPT_EMBEDDING_MAX_LENGTH=8192
 ```
 
 不要并发构建不同 split。BGE-M3 阶段会使用 8 张 GPU，
-FAISS/ISODATA 阶段主要使用 CPU 和主内存，进入后者时 GPU 利用率降低是正常现象。
+FAISS-HNSW/ISODATA 阶段主要使用 CPU 和主内存，进入后者时 GPU 利用率降低是
+正常现象。正式 DataSculpt 固定使用 HNSW；将它替换为 GPU Flat/IVF 会改变
+近邻搜索与聚类结果，因此不作为透明加速选项。
 
 ### 5.2 构建 8K DataSculpt
 
@@ -406,6 +426,12 @@ Hard-only 与 Hard-Soft 必须从相同的 split documents 和 merged edges 生�
 `import_relation`、`test_source_relation` 和 `hyperlink_relation`，不会使用
 soft edge。
 
+这两种方法的主要工作是读取 edge、CPU token counting、图邻接查找和确定性
+贪心选点，不包含神经网络前向计算。它们保持 CPU 执行；将 edge score 搬到
+GPU 的传输与调度开销通常大于计算收益，也没有必要占用训练 GPU。显存空闲是
+预期现象，不代表命令没有运行。下面的 `--intra-method-workers 16` 会并行
+document 预处理；dependency-aware 的图贪心装箱本身仍保持确定性串行执行。
+
 ### 10.1 生成 High-Precision Hard-only 窗口
 
 ```bash
@@ -417,6 +443,7 @@ for SPLIT in train validation; do
     --output-dir "packing_strategies/outputs/repo_main/${SPLIT}_${CONTEXT_TOKENS}_high_precision_hard_only" \
     --methods dependency_aware_high_precision_hard_only \
     --method-workers 1 \
+    --intra-method-workers 16 \
     --max-tokens "${CONTEXT_TOKENS}" \
     --tokenizer Qwen/Qwen2.5-Coder-7B \
     --summary "packing_strategies/outputs/repo_main/${SPLIT}_${CONTEXT_TOKENS}_high_precision_hard_only/summary.csv"
@@ -434,6 +461,7 @@ for SPLIT in train validation; do
     --output-dir "packing_strategies/outputs/repo_main/${SPLIT}_${CONTEXT_TOKENS}_hard_soft" \
     --methods dependency_aware_hard_gate_soft_fill \
     --method-workers 1 \
+    --intra-method-workers 16 \
     --max-tokens "${CONTEXT_TOKENS}" \
     --tokenizer Qwen/Qwen2.5-Coder-7B \
     --summary "packing_strategies/outputs/repo_main/${SPLIT}_${CONTEXT_TOKENS}_hard_soft/summary.csv"
@@ -911,7 +939,7 @@ BASH
 |---|---|---|---|
 | RepoBench-P | 仓库级跨文件代码补全 | EditSim | 主结果 |
 | CrossCodeEval | 跨文件代码上下文利用 | EM、EditSim、Identifier F1 | 主结果 |
-| RepoQA | 长仓库中的目标函数定位与理解 | official retrieval score | 主结果与长度外推 |
+| RepoQA | 长仓库中的目标函数定位与理解 | SNF accuracy | 主结果与长度外推 |
 | LCC | 长代码补全 | EditSim | 支持结果 |
 | HumanEval+ | 单函数代码功能正确性 | Pass@1 | 功能护栏 |
 
@@ -984,13 +1012,13 @@ manifest 必须记录 harness commit、数据 fingerprint、任务 YAML、
 使用 `amazon-science/cceval` 官方数据、prompt 构建和 metric，冻结官方
 repository commit 与四种语言数据 revision。正式流程为：
 
-1. 对每个候选分别生成 `current-file-only` 和官方
-   `retrieval-with-reference` 两套预测，prompt 与 retrieved files 对所有
-   候选完全相同。
+1. 对每个候选分别生成官方 `baseline`（无跨文件上下文）和
+   `retrieval w/ ref.`（带跨文件上下文）两套预测，prompt 与 retrieved
+   files 对所有候选完全相同。
 2. 生成统一使用 greedy decoding、相同 stop sequence、相同 8K 上限；不得
    为某个方法单独调 retrieval 数量或 prompt 模板。
 3. 用官方脚本计算 EM、EditSim 和 Identifier F1，并额外报告
-   `with-reference - current-file-only`，但不把该差值与第 15 节的
+   `retrieval w/ ref. - baseline`，但不把该差值与第 15 节的
    loss-based context gain 混为同一个指标。
 4. Python 作为主表；只有对应语言进入了训练语料时，Java、TypeScript 和 C#
    才进入扩展表。
@@ -1040,109 +1068,51 @@ mean ± standard deviation。判断顺序是：
 4. 公共代码 benchmark 证明外部任务效果，第 15 节再验证提升是否确实来自
    对 dependency context 的利用。
 
-## 15. 公开长上下文与代码 benchmark：8K 主测评与长度外推
+## 15. 最终机制测评：dependency context gain
 
-本节不再从 `test_docs.jsonl` 构建自定义代码任务作为主结果，而是使用公开
-LongBench 任务评测所有候选。`test_docs.jsonl`、test edges 和
-`build_code_tasks.py` 仍可用于本项目内部机制分析，但不能与公开 benchmark
-分数混在同一张主表中。
+公开 benchmark 完成后，最后再用本项目冻结的 dependency/control 样本回答：
+代码 benchmark 的变化是否伴随模型对真实依赖上下文的利用增强。该测评是
+机制证据，不替代第 14 节的公开代码任务，也不与公开指标求平均。
 
-### 15.1 与 DataSculpt 重合的任务矩阵
+### 15.1 一次性构建公用输入
 
-| 类别 | 公开任务 | 本项目指标 |
-|---|---|---|
-| Few-shot classification | TREC | classification score |
-| Retrieval QA | TriviaQA | QA F1 |
-| Summarization | GovReport、QMSum、SAMSum | ROUGE-L |
-| Reading comprehension | NarrativeQA、Qasper、HotPotQA、2WikiMultihopQA | QA F1 |
-| Code completion | LCC、RepoBench-P | EditSim/code similarity |
-| 8K synthetic retrieval | PassageRetrieval-en | retrieval score |
-| 长度外推 | 140/300 K-V、Needle-in-a-Haystack | retrieval accuracy |
-
-前五行与 DataSculpt 原论文公开 benchmark 名称重合。
-`PassageRetrieval-en` 是 8K 主测评中的公开 synthetic retrieval；
-K-V 和 Needle 单独测试训练长度以外的信息定位能力。
-
-DataSculpt 原论文还评测：
-
-```text
-140 K-V pairs，约 11.2K
-300 K-V pairs，约 24K
-Needle-in-a-Haystack，最长 64K
-HumanEval Pass@1
-```
-
-虽然训练窗口是 8K，Qwen2.5-Coder-7B 及其 LoRA adapter 仍可在模型原生
-上下文范围内运行更长测试。因此 11.2K、24K 和 64K 测试保留，但必须标为
-`length extrapolation`，与 8K 主测评分表报告。它们可以公平比较所有本地
-8K 训练方法，却不能被描述成 DataSculpt 论文 16K/32K/64K 训练设置的严格
-复现，也不能与 8K `PassageRetrieval-en` 混成一个平均分。
-
-HumanEval 会执行模型生成的任意代码，必须在隔离容器内完成；在安全 runner
-和 adapter 加载协议冻结前，HumanEval 标为 `pending_safe_runner`，不进入
-当前主表。
-
-### 15.2 冻结 LongBench 任务和 8K 截断规则
-
-继续使用第 13 节固定的 `lm-evaluation-harness` 环境。先验证全部任务名：
+下面两个文件只构建一次，所有候选必须读取完全相同的 sample IDs：
 
 ```bash
-BENCH_ROOT=evaluation/outputs/public_benchmarks
-LONG_TASKS=longbench_trec,longbench_triviaqa,longbench_gov_report,longbench_qmsum,longbench_samsum,longbench_narrativeqa,longbench_qasper,longbench_hotpotqa,longbench_2wikimqa,longbench_lcc,longbench_repobench-p,longbench_passage_retrieval_en
+mkdir -p evaluation/outputs/repo_main
 
-"${BENCH_ROOT}/venvs/lm_eval/bin/lm-eval" validate \
-  --tasks "${LONG_TASKS}"
+python evaluation/scripts/build_dependency_validation.py \
+  --documents dataset_preparation/datasets/repo_main/splits/test_docs.jsonl \
+  --edges dependency_graph/generated_graphs/repo_main/splits/test_edges.jsonl \
+  --output evaluation/outputs/repo_main/dependency_test.jsonl \
+  --tokenizer Qwen/Qwen2.5-Coder-7B
+
+python evaluation/scripts/build_context_gain_controls.py \
+  --documents dataset_preparation/datasets/repo_main/splits/test_docs.jsonl \
+  --edges dependency_graph/generated_graphs/repo_main/splits/test_edges.jsonl \
+  --output evaluation/outputs/repo_main/context_gain_test_controls.jsonl \
+  --tokenizer Qwen/Qwen2.5-Coder-7B \
+  --max-examples-per-control 200
 ```
 
-本协议固定 `max_length=8192`。当前 harness 在生成时会先为任务配置中的
-`max_gen_toks` 预留空间，再从左侧截断过长 prompt。因此这里的 8K 表示
-“prompt + generation 的总 token 上限为 8192”，不是每个样本都有完整
-8192-token 输入。这个截断规则必须写入论文和结果 manifest；不要把它描述为
-LongBench 官方脚本的 middle truncation，也不要在某个模型上单独修改。
+`dependency_test.jsonl` 保存真实 dependency pair；
+`context_gain_test_controls.jsonl` 保存 `same_group_non_edge` 和
+`random_cross_group` 两类负控。构建完成后记录两个文件的 SHA-256、样本数、
+relation 分布和 tokenizer revision；正式比较期间不得重建。test split 不得
+参与训练、checkpoint 选择、阈值调节或方法筛选。
 
-LongBench task config 当前读取公开数据镜像 `Xnhyacinth/LongBench`。正式运行
-第一次下载完成后，保留 Hugging Face cache，并在
-`evaluation/outputs/public_benchmarks/longbench_protocol.txt` 记录：
-
-```text
-lm-evaluation-harness commit
-12 个 task name
-dataset repo 与本地 cache fingerprint
-max_length=8192
-每个任务的 max_gen_toks
-left truncation
-不使用 chat template
-batch_size=1
-seed=42
-```
-
-### 15.3 正式评测全部候选
-
-一次性运行完整 LongBench 任务：
+### 15.2 对 base 和全部 adapter 打分
 
 ```bash
 bash <<'BASH'
 set -euo pipefail
 
-BENCH_ROOT=evaluation/outputs/public_benchmarks
-LM_EVAL="${BENCH_ROOT}/venvs/lm_eval/bin/lm-eval"
 MODEL=Qwen/Qwen2.5-Coder-7B
-export HF_HOME="${BENCH_ROOT}/cache/huggingface"
-
-TASKS=(
-  longbench_trec
-  longbench_triviaqa
-  longbench_gov_report
-  longbench_qmsum
-  longbench_samsum
-  longbench_narrativeqa
-  longbench_qasper
-  longbench_hotpotqa
-  longbench_2wikimqa
-  longbench_lcc
-  longbench_repobench-p
-  longbench_passage_retrieval_en
-)
+CONTEXT_TOKENS=8192
+CONTEXT_LABEL=8k
+BUDGET_LABEL=${BUDGET_LABEL:-1b}
+DEP_INPUT=evaluation/outputs/repo_main/dependency_test.jsonl
+CTRL_INPUT=evaluation/outputs/repo_main/context_gain_test_controls.jsonl
 
 declare -A ADAPTERS=(
   [random]=training_server/outputs/qwen7b_8k_random_${BUDGET_LABEL}_seed42/final_adapter
@@ -1156,84 +1126,113 @@ for CANDIDATE in \
   base random semantic datasculpt_original \
   high_precision_hard_only hard_gate_soft_fill
 do
-  MODEL_ARGS="pretrained=${MODEL},tokenizer=${MODEL},dtype=bfloat16,max_length=8192,truncation=True,parallelize=True"
-  if [[ "${CANDIDATE}" != base ]]; then
+  if [[ "${CANDIDATE}" == base ]]; then
+    OUTPUT_STEM="evaluation/outputs/qwen7b_${CONTEXT_LABEL}_base_seed42"
+    SCORE_ARGS=(
+      python evaluation/scripts/score_dependency_validation.py
+      --model "${MODEL}"
+    )
+  else
     test -f "${ADAPTERS[$CANDIDATE]}/adapter_config.json"
-    MODEL_ARGS="${MODEL_ARGS},peft=${ADAPTERS[$CANDIDATE]}"
+    OUTPUT_STEM="evaluation/outputs/qwen7b_${CONTEXT_LABEL}_${CANDIDATE}_${BUDGET_LABEL}_seed42"
+    SCORE_ARGS=(
+      python evaluation/scripts/score_dependency_validation.py
+      --model "${MODEL}"
+      --adapter "${ADAPTERS[$CANDIDATE]}"
+    )
   fi
 
-  "${LM_EVAL}" run \
-    --model hf \
-    --model_args "${MODEL_ARGS}" \
-    --tasks "${TASKS[@]}" \
-    --num_fewshot 0 \
-    --batch_size 1 \
-    --seed 42 \
-    --check_integrity \
-    --cache_requests \
-    --log_samples \
-    --output_path "${BENCH_ROOT}/results/${CANDIDATE}/longbench_8k"
+  "${SCORE_ARGS[@]}" \
+    --input "${DEP_INPUT}" \
+    --output "${OUTPUT_STEM}_context_gain.jsonl" \
+    --max-seq-length "${CONTEXT_TOKENS}" \
+    --bf16
+
+  "${SCORE_ARGS[@]}" \
+    --input "${CTRL_INPUT}" \
+    --output "${OUTPUT_STEM}_control_gain.jsonl" \
+    --max-seq-length "${CONTEXT_TOKENS}" \
+    --bf16
 done
 BASH
 ```
 
-这里的 `--num_fewshot 0` 不会删除 LongBench TREC/SAMSum task config
-已经写入 prompt 的示例；它只防止 harness 在任务外再额外注入 few-shot
-样本。任何候选都不能单独改变 task YAML、prompt、stop sequence、
-`max_gen_toks` 或截断规则。
-
-### 15.4 长度外推正式流程
-
-K-V 和 Needle 不与 LongBench 8K 命令混跑。正式流程只有四步：
-
-1. 固定公开生成器版本、tokenizer、seed、查询位置和 Needle depth。
-2. 一次性生成 140 K-V、300 K-V 和最长 64K Needle 测试文件，记录
-   dataset manifest 与 SHA-256。
-3. base 和所有 adapter 读取完全相同的测试文件；分别设置足够容纳完整
-   prompt 与生成结果的推理长度，禁止截断到 8K。
-4. 分别报告 11.2K、24K、64K accuracy 及相对 base、random、DataSculpt
-   的差值，不与 8K LongBench 指标求平均。
-
-### 15.5 结果组织与论文表
-
-不要只报告一个混合平均。先按单任务报告，再给出类别 macro average：
-
-| Candidate | TREC | TriviaQA | GovReport | QMSum | SAMSum | NarrativeQA | Qasper | HotPotQA | 2WikiMQA | LCC | RepoBench-P | Passage Retrieval |
-|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| base / random / semantic / DataSculpt / hard-only / hard-soft | 待测 | 待测 | 待测 | 待测 | 待测 | 待测 | 待测 | 待测 | 待测 | 待测 | 待测 | 待测 |
-
-类别汇总分为：
+每个样本计算：
 
 ```text
-retrieval/classification: TREC、TriviaQA
-summarization: GovReport、QMSum、SAMSum
-reading: NarrativeQA、Qasper、HotPotQA、2WikiMQA
-code: LCC、RepoBench-P
-synthetic retrieval: PassageRetrieval-en 单独报告
+context_gain = loss_without_dependency - loss_with_dependency
 ```
 
-同一类别内先把所有指标统一到 0–100，再对任务等权平均。不同类别不默认再求
-一个总平均，因为 ROUGE-L、QA F1、classification score 和 EditSim 的含义
-不同。每个方法同时报告：
+正值表示加入候选上下文后目标文档的 token-level loss 降低。base 也必须运行，
+从而区分基模已有能力与继续训练带来的变化。
 
-```text
-absolute score
-delta vs base
-delta vs random
-delta vs DataSculpt baseline
-mean ± standard deviation over training seeds
+### 15.3 汇总全部候选
+
+```bash
+bash <<'BASH'
+set -euo pipefail
+
+CONTEXT_LABEL=8k
+BUDGET_LABEL=${BUDGET_LABEL:-1b}
+SUMMARY_ARGS=()
+
+for CANDIDATE in \
+  base random semantic datasculpt_original \
+  high_precision_hard_only hard_gate_soft_fill
+do
+  if [[ "${CANDIDATE}" == base ]]; then
+    OUTPUT_STEM="evaluation/outputs/qwen7b_${CONTEXT_LABEL}_base_seed42"
+  else
+    OUTPUT_STEM="evaluation/outputs/qwen7b_${CONTEXT_LABEL}_${CANDIDATE}_${BUDGET_LABEL}_seed42"
+  fi
+  SUMMARY_ARGS+=(
+    --input "${CANDIDATE}=${OUTPUT_STEM}_context_gain.jsonl"
+    --input "${CANDIDATE}=${OUTPUT_STEM}_control_gain.jsonl"
+  )
+done
+
+python evaluation/scripts/summarize_context_gain.py \
+  "${SUMMARY_ARGS[@]}" \
+  --output-csv "evaluation/outputs/context_gain_${CONTEXT_LABEL}_method_comparison.csv" \
+  --output-md "evaluation/outputs/context_gain_${CONTEXT_LABEL}_method_comparison.md"
+
+cat "evaluation/outputs/context_gain_${CONTEXT_LABEL}_method_comparison.md"
+BASH
 ```
 
-最终论文证据分为三层：
+同一候选的 dependency 与 control 文件使用相同 `NAME=PATH` 中的 `NAME`；
+汇总脚本会组合展示，但不会把 control 样本混入 dependency 均值。
 
-1. 公开通用 benchmark：第 13 节；
-2. 公开 8K 长上下文与代码 benchmark，以及单列的长度外推结果：本节；
-3. dependency-specific context gain：第 14 节。
+### 15.4 判定规则
 
-自建 held-out code loss、cross-file completion、dependency retrieval 和
-code needle 只作为补充机制实验，必须放在单独的 appendix 表，并明确标注
-`project-constructed diagnostic set`；它们不能代替公开 benchmark，也不能
-与 LongBench 分数直接求平均。
+至少同时检查：
+
+| 指标 | 作用 |
+|---|---|
+| Mean 与 bootstrap 95% CI | 平均增益及其稳定性 |
+| Median、5% trimmed mean | 排除少数极端样本主导 |
+| Positive rate | 改善覆盖面 |
+| Relation breakdown、macro relation mean | 哪些 dependency 类型有效 |
+| Specific margin | dependency mean 减 `same_group_non_edge` mean |
+| Random-control margin | dependency mean 减 `random_cross_group` mean |
+
+表中的 bootstrap CI 是“单个候选的 mean 是否稳定高于 0”，不是候选之间的
+显著性检验。只有 hard-only 或 hard-soft 在相同 sample IDs 上相对 base、
+random 和 DataSculpt 的**配对 gain 差值**也做 bootstrap，且差值 CI 高于
+0，同时 positive rate 与 specific margin 的方向一致，才能把结果解释为
+“更会利用具体 dependency context”。当前汇总脚本尚未输出配对差值 CI；
+补齐该统计前只能写“描述性均值更高”，不能写“显著优于”。如果公开代码
+benchmark 提高而 specific margin 没有提高，也只能说代码任务效果改善，
+不能把原因归为 dependency-aware packing。
+
+最终论文证据顺序固定为：
+
+1. 第 13 节 MMLU：通用能力是否退化；
+2. 第 14 节公开代码 benchmark：外部任务是否改善；
+3. 第 15 节 context gain：改善是否与 dependency 利用机制一致。
+
+自建 held-out code loss 或自建代码任务只能进入 appendix，并标注
+`project-constructed diagnostic set`。
 
 ## 最后检查
 
@@ -1245,15 +1244,17 @@ code needle 只作为补充机制实验，必须放在单独的 appendix 表，�
 - 正式比较必须对齐 active training tokens；
 - 公开 benchmark 的 harness commit、task config、dataset cache、prompt、
   截断规则和 sample 数必须对所有候选完全一致；
-- MMLU、BBH、TyDiQA、TREC 的 zero/few-shot 设置必须与文档协议一致；
-- LongBench 使用统一 8K 协议；11.2K/24K K-V 和 64K Needle 作为单独的
-  length-extrapolation 表，不与 8K 指标混合；
-- context gain 必须使用相同的 dependency/control 样本；
-- HumanEval 在隔离 runner 冻结前标 `pending_safe_runner`，不能直接在训练
+- 唯一通用任务是 MMLU zero-shot，不与代码指标求平均；
+- 代码主结果使用 RepoBench-P、CrossCodeEval、RepoQA、LCC 和
+  HumanEval+，不再运行其他非代码 benchmark；
+- LCC 与 RepoBench-P 使用统一 8K 协议；RepoQA 的 16K/32K/64K
+  length-extrapolation 单独报告，不与 8K 指标混合；
+- HumanEval+ 在隔离 runner 冻结前标 `pending_safe_runner`，不能直接在训练
   服务器宿主环境执行模型生成代码；
+- context gain 放在公开 benchmark 之后，并且所有候选必须使用相同的
+  dependency/control 样本；
 - 自建 test loss 和代码任务只作补充诊断，不能混入公开 benchmark 主表；
-- packing 和训练固定为 8K；评测包括 8K 主测评与 11.2K/24K/64K
-  长度外推；
+- packing 和训练固定为 8K；更长评测只作为 RepoQA 代码长度外推；
 - 不只看 mean，还要同时看 CI、median、trimmed mean、positive rate 和
   specific margin；
 - 生成数据、packed JSONL、日志和 checkpoint 不提交 Git。

@@ -1,9 +1,13 @@
 from __future__ import annotations
 
+import heapq
+import multiprocessing
 import random
 from abc import ABC, abstractmethod
 from collections import Counter, defaultdict
+from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
+from itertools import repeat
 from typing import Iterable
 
 from tqdm.auto import tqdm
@@ -39,12 +43,19 @@ class PackingConfig:
     allowed_dependency_labels: tuple[str, ...] | None = None
     show_progress: bool = False
     progress_position: int = 1
+    intra_method_workers: int = 1
 
 
 class BasePacker(ABC):
     def __init__(self, config: PackingConfig) -> None:
+        if not 1 <= config.intra_method_workers <= 16:
+            raise ValueError(
+                "intra_method_workers must be between 1 and 16, got "
+                f"{config.intra_method_workers}"
+            )
         self.config = config
         self.rng = random.Random(config.seed)
+        self._prepared_token_counts: dict[str, int] = {}
         configure_tokenizer(
             config.tokenizer_name,
             local_files_only=config.tokenizer_local_files_only,
@@ -90,18 +101,52 @@ class BasePacker(ABC):
     def _prepare_documents(self, documents: list[Document]) -> tuple[list[Document], dict[str, int]]:
         prepared: list[Document] = []
         truncated_by_docid: dict[str, int] = {}
-        for document in self._progress(documents, "prepare"):
-            prepared_document, overflow = truncate_document_for_window(
-                document,
-                self.config.max_tokens,
+        self._prepared_token_counts = {}
+        workers = min(self.config.intra_method_workers, len(documents))
+        if workers <= 1:
+            results = (
+                _prepare_document_for_window(document, self.config.max_tokens)
+                for document in documents
             )
-            prepared.append(prepared_document)
-            truncated_by_docid[prepared_document.docid] = overflow
+            for prepared_document, overflow, token_count in self._progress(
+                results,
+                "prepare",
+                total=len(documents),
+            ):
+                prepared.append(prepared_document)
+                truncated_by_docid[prepared_document.docid] = overflow
+                self._prepared_token_counts[prepared_document.docid] = token_count
+            return prepared, truncated_by_docid
+
+        # Hugging Face fast tokenizers perform their heavy work in Rust and can
+        # safely share the read-only tokenizer within threads. executor.map
+        # preserves document order, so worker count cannot change packing ties.
+        with ThreadPoolExecutor(max_workers=workers) as executor:
+            results = executor.map(
+                _prepare_document_for_window,
+                documents,
+                repeat(self.config.max_tokens),
+            )
+            for prepared_document, overflow, token_count in self._progress(
+                results,
+                "prepare",
+                total=len(documents),
+            ):
+                prepared.append(prepared_document)
+                truncated_by_docid[prepared_document.docid] = overflow
+                self._prepared_token_counts[prepared_document.docid] = token_count
         return prepared, truncated_by_docid
 
-    def _progress(self, values: Iterable, stage: str, unit: str = "doc"):
+    def _progress(
+        self,
+        values: Iterable,
+        stage: str,
+        unit: str = "doc",
+        total: int | None = None,
+    ):
         return tqdm(
             values,
+            total=total,
             desc=f"{self.config.method}: {stage}",
             unit=unit,
             disable=not self.config.show_progress,
@@ -130,6 +175,40 @@ class BasePacker(ABC):
     ) -> int:
         return sum(truncated_by_docid.get(document.docid, 0) for document in documents)
 
+    def _run_parallel_repo_payloads(
+        self,
+        documents: list[Document],
+        truncated_by_docid: dict[str, int],
+        payloads: list[_RepoPackingPayload],
+    ) -> list[PackedSample]:
+        workers = min(self.config.intra_method_workers, len(payloads))
+        windows_by_repo: dict[int, list[tuple[int, int, tuple[str, ...]]]] = {}
+        context = multiprocessing.get_context("spawn")
+        with ProcessPoolExecutor(max_workers=workers, mp_context=context) as executor:
+            futures = {
+                executor.submit(_pack_repo_payload, payload): payload.repo_order
+                for payload in payloads
+            }
+            with self._progress_bar(len(futures), "repo pack", unit="repo") as progress:
+                for future in as_completed(futures):
+                    repo_order, windows = future.result()
+                    windows_by_repo[repo_order] = windows
+                    progress.update()
+
+        doc_by_id = {document.docid: document for document in documents}
+        merged_windows = _merge_repo_windows(windows_by_repo)
+        samples: list[PackedSample] = []
+        for docids in self._progress(merged_windows, "pack", unit="window"):
+            window_documents = [doc_by_id[docid] for docid in docids]
+            samples.append(
+                self._make_sample(
+                    len(samples),
+                    window_documents,
+                    self._sample_truncated_tokens(window_documents, truncated_by_docid),
+                )
+            )
+        return samples
+
 
 class SequentialFillMixin:
     config: PackingConfig
@@ -141,7 +220,7 @@ class SequentialFillMixin:
         current_tokens = 0
 
         for document in self._progress(documents, "pack"):
-            doc_tokens = document_window_tokens(document)
+            doc_tokens = self._prepared_token_counts[document.docid]
 
             if current and current_tokens + doc_tokens > self.config.max_tokens:
                 samples.append(
@@ -196,13 +275,171 @@ class SameRepoPacker(SequentialFillMixin, BasePacker):
         return self._pack_in_order(ordered)
 
 
+@dataclass(frozen=True)
+class _RepoPackingPayload:
+    kind: str
+    repo_order: int
+    docids: tuple[str, ...]
+    original_positions: tuple[int, ...]
+    token_counts: tuple[int, ...]
+    max_tokens: int
+    candidate_pool_size: int
+    min_similarity_score: float = 0.0
+    term_freqs: tuple[dict[str, int], ...] = ()
+    doc_lengths: tuple[int, ...] = ()
+    idf_by_term: dict[str, float] | None = None
+    bm25_k1: float = 1.5
+    bm25_b: float = 0.75
+    bm25_avg_doc_length: float = 0.0
+    vectors: tuple[dict[str, float], ...] = ()
+    norms: tuple[float, ...] = ()
+
+
+def _pack_repo_payload(
+    payload: _RepoPackingPayload,
+) -> tuple[int, list[tuple[int, int, tuple[str, ...]]]]:
+    """Pack one repository without model/tokenizer state.
+
+    Repositories are independent for BM25 and TF-IDF because both packers only
+    rank same-repository candidates. The returned anchor keys allow the parent
+    process to reproduce the original global max-anchor order exactly.
+    """
+
+    remaining = {index: True for index in range(len(payload.docids))}
+    windows: list[tuple[int, int, tuple[str, ...]]] = []
+
+    while remaining:
+        anchor_index = max(
+            remaining,
+            key=lambda index: payload.token_counts[index],
+        )
+        del remaining[anchor_index]
+        current = [anchor_index]
+        current_tokens = payload.token_counts[anchor_index]
+
+        ranked = [
+            (candidate_index, _repo_similarity(payload, anchor_index, candidate_index))
+            for candidate_index in remaining
+        ]
+        ranked.sort(key=lambda item: item[1], reverse=True)
+        if payload.candidate_pool_size > 0:
+            ranked = ranked[: payload.candidate_pool_size]
+
+        for candidate_index, score in ranked:
+            if payload.kind == "bm25":
+                if score <= 0:
+                    break
+            elif score < payload.min_similarity_score:
+                break
+            if candidate_index not in remaining:
+                continue
+            candidate_tokens = payload.token_counts[candidate_index]
+            if current_tokens + candidate_tokens > payload.max_tokens:
+                continue
+            current.append(candidate_index)
+            current_tokens += candidate_tokens
+            del remaining[candidate_index]
+
+        windows.append(
+            (
+                payload.token_counts[anchor_index],
+                payload.original_positions[anchor_index],
+                tuple(payload.docids[index] for index in current),
+            )
+        )
+
+    return payload.repo_order, windows
+
+
+def _repo_similarity(
+    payload: _RepoPackingPayload,
+    anchor_index: int,
+    candidate_index: int,
+) -> float:
+    if payload.kind == "bm25":
+        query_terms = payload.term_freqs[anchor_index]
+        candidate_terms = payload.term_freqs[candidate_index]
+        candidate_length = payload.doc_lengths[candidate_index]
+        idf_by_term = payload.idf_by_term or {}
+        score = 0.0
+        for term, query_count in query_terms.items():
+            term_frequency = candidate_terms.get(term, 0)
+            if term_frequency == 0:
+                continue
+            denominator = term_frequency + payload.bm25_k1 * (
+                1
+                - payload.bm25_b
+                + payload.bm25_b
+                * candidate_length
+                / max(payload.bm25_avg_doc_length, 1)
+            )
+            score += (
+                query_count
+                * idf_by_term[term]
+                * (term_frequency * (payload.bm25_k1 + 1))
+                / denominator
+            )
+        return score
+
+    left = payload.vectors[anchor_index]
+    right = payload.vectors[candidate_index]
+    left_norm = payload.norms[anchor_index]
+    right_norm = payload.norms[candidate_index]
+    if not left or not right or left_norm == 0.0 or right_norm == 0.0:
+        return 0.0
+    if len(left) > len(right):
+        left, right = right, left
+    dot = sum(value * right.get(term, 0.0) for term, value in left.items())
+    return dot / (left_norm * right_norm)
+
+
+def _merge_repo_windows(
+    windows_by_repo: dict[int, list[tuple[int, int, tuple[str, ...]]]],
+) -> list[tuple[str, ...]]:
+    heap: list[tuple[int, int, int, int]] = []
+    for repo_order, windows in windows_by_repo.items():
+        if not windows:
+            continue
+        anchor_tokens, anchor_position, _ = windows[0]
+        heapq.heappush(
+            heap,
+            (-anchor_tokens, anchor_position, repo_order, 0),
+        )
+
+    merged: list[tuple[str, ...]] = []
+    while heap:
+        _, _, repo_order, window_index = heapq.heappop(heap)
+        windows = windows_by_repo[repo_order]
+        merged.append(windows[window_index][2])
+        next_index = window_index + 1
+        if next_index < len(windows):
+            anchor_tokens, anchor_position, _ = windows[next_index]
+            heapq.heappush(
+                heap,
+                (-anchor_tokens, anchor_position, repo_order, next_index),
+            )
+    return merged
+
+
 class BM25Packer(BasePacker):
     def pack(self, documents: list[Document]) -> list[PackedSample]:
         documents, truncated_by_docid = self._prepare_documents(documents)
         remaining = {document.docid: document for document in documents}
-        index = BM25Index(documents)
+        index = BM25Index(
+            documents,
+            show_progress=self.config.show_progress,
+            progress_desc=f"{self.config.method}: BM25 index",
+            progress_position=self.config.progress_position,
+        )
         doc_indices = {document.docid: idx for idx, document in enumerate(documents)}
-        token_counts = {document.docid: document_window_tokens(document) for document in documents}
+        token_counts = dict(self._prepared_token_counts)
+        if self._can_pack_repositories_in_parallel(documents):
+            return self._pack_repositories_in_parallel(
+                documents,
+                truncated_by_docid,
+                token_counts,
+                index,
+            )
         samples: list[PackedSample] = []
 
         with self._progress_bar(len(documents), "pack") as progress:
@@ -238,6 +475,53 @@ class BM25Packer(BasePacker):
 
         return samples
 
+    def _can_pack_repositories_in_parallel(self, documents: list[Document]) -> bool:
+        groups = {document_group(document) for document in documents}
+        return (
+            self.config.intra_method_workers > 1
+            and "" not in groups
+            and len(groups) > 1
+        )
+
+    def _pack_repositories_in_parallel(
+        self,
+        documents: list[Document],
+        truncated_by_docid: dict[str, int],
+        token_counts: dict[str, int],
+        index: BM25Index,
+    ) -> list[PackedSample]:
+        grouped_indices: dict[str, list[int]] = defaultdict(list)
+        for index_position, document in enumerate(documents):
+            grouped_indices[document_group(document)].append(index_position)
+
+        payloads: list[_RepoPackingPayload] = []
+        for repo_order, indices in enumerate(grouped_indices.values()):
+            terms = {
+                term
+                for index_position in indices
+                for term in index.term_freqs[index_position]
+            }
+            payloads.append(
+                _RepoPackingPayload(
+                    kind="bm25",
+                    repo_order=repo_order,
+                    docids=tuple(documents[position].docid for position in indices),
+                    original_positions=tuple(indices),
+                    token_counts=tuple(
+                        token_counts[documents[position].docid] for position in indices
+                    ),
+                    max_tokens=self.config.max_tokens,
+                    candidate_pool_size=self.config.candidate_pool_size,
+                    term_freqs=tuple(dict(index.term_freqs[position]) for position in indices),
+                    doc_lengths=tuple(index.doc_lengths[position] for position in indices),
+                    idf_by_term={term: index._idf(term) for term in terms},
+                    bm25_k1=index.k1,
+                    bm25_b=index.b,
+                    bm25_avg_doc_length=index.avg_doc_length,
+                )
+            )
+        return self._run_parallel_repo_payloads(documents, truncated_by_docid, payloads)
+
     def _select_anchor(self, documents: list[Document], token_counts: dict[str, int]) -> Document:
         return max(documents, key=lambda doc: token_counts[doc.docid])
 
@@ -263,9 +547,21 @@ class SemanticPacker(BasePacker):
     def pack(self, documents: list[Document]) -> list[PackedSample]:
         documents, truncated_by_docid = self._prepare_documents(documents)
         remaining = {document.docid: document for document in documents}
-        index = TfidfIndex(documents)
+        index = TfidfIndex(
+            documents,
+            show_progress=self.config.show_progress,
+            progress_desc=f"{self.config.method}: TF-IDF index",
+            progress_position=self.config.progress_position,
+        )
         doc_indices = {document.docid: idx for idx, document in enumerate(documents)}
-        token_counts = {document.docid: document_window_tokens(document) for document in documents}
+        token_counts = dict(self._prepared_token_counts)
+        if self._can_pack_repositories_in_parallel(documents):
+            return self._pack_repositories_in_parallel(
+                documents,
+                truncated_by_docid,
+                token_counts,
+                index,
+            )
         samples: list[PackedSample] = []
 
         with self._progress_bar(len(documents), "pack") as progress:
@@ -301,6 +597,44 @@ class SemanticPacker(BasePacker):
 
         return samples
 
+    def _can_pack_repositories_in_parallel(self, documents: list[Document]) -> bool:
+        groups = {document_group(document) for document in documents}
+        return (
+            self.config.intra_method_workers > 1
+            and "" not in groups
+            and len(groups) > 1
+        )
+
+    def _pack_repositories_in_parallel(
+        self,
+        documents: list[Document],
+        truncated_by_docid: dict[str, int],
+        token_counts: dict[str, int],
+        index: TfidfIndex,
+    ) -> list[PackedSample]:
+        grouped_indices: dict[str, list[int]] = defaultdict(list)
+        for index_position, document in enumerate(documents):
+            grouped_indices[document_group(document)].append(index_position)
+
+        payloads = [
+            _RepoPackingPayload(
+                kind="semantic",
+                repo_order=repo_order,
+                docids=tuple(documents[position].docid for position in indices),
+                original_positions=tuple(indices),
+                token_counts=tuple(
+                    token_counts[documents[position].docid] for position in indices
+                ),
+                max_tokens=self.config.max_tokens,
+                candidate_pool_size=self.config.candidate_pool_size,
+                min_similarity_score=self.config.min_similarity_score,
+                vectors=tuple(dict(index.vectors[position]) for position in indices),
+                norms=tuple(index.norms[position] for position in indices),
+            )
+            for repo_order, indices in enumerate(grouped_indices.values())
+        ]
+        return self._run_parallel_repo_payloads(documents, truncated_by_docid, payloads)
+
     def _select_anchor(self, documents: list[Document], token_counts: dict[str, int]) -> Document:
         return max(documents, key=lambda doc: token_counts[doc.docid])
 
@@ -334,7 +668,7 @@ class DependencyAwarePacker(BasePacker):
     def pack(self, documents: list[Document]) -> list[PackedSample]:
         documents, truncated_by_docid = self._prepare_documents(documents)
         remaining = {document.docid: document for document in documents}
-        token_counts = {document.docid: document_window_tokens(document) for document in documents}
+        token_counts = dict(self._prepared_token_counts)
         dependency_edges = self._load_or_build_dependency_edges(documents)
         dependency_scores = self._dependency_scores_from_edges(dependency_edges)
         strong_dependency_scores = (
@@ -727,7 +1061,7 @@ class DependencyAwareHardGateSoftFillPacker(DependencyAwarePacker):
     def pack(self, documents: list[Document]) -> list[PackedSample]:
         documents, truncated_by_docid = self._prepare_documents(documents)
         remaining = {document.docid: document for document in documents}
-        token_counts = {document.docid: document_window_tokens(document) for document in documents}
+        token_counts = dict(self._prepared_token_counts)
         dependency_edges = self._load_or_build_dependency_edges(documents)
         hard_scores = self._dependency_scores_from_edges_with_allowed(
             dependency_edges,
@@ -923,13 +1257,18 @@ class DependencyAwareHardGateSemanticFillPacker(DependencyAwarePacker):
     def pack(self, documents: list[Document]) -> list[PackedSample]:
         documents, truncated_by_docid = self._prepare_documents(documents)
         remaining = {document.docid: document for document in documents}
-        token_counts = {document.docid: document_window_tokens(document) for document in documents}
+        token_counts = dict(self._prepared_token_counts)
         dependency_edges = self._load_or_build_dependency_edges(documents)
         hard_scores = self._dependency_scores_from_edges_with_allowed(
             dependency_edges,
             self.hard_labels,
         )
-        semantic_index = TfidfIndex(documents)
+        semantic_index = TfidfIndex(
+            documents,
+            show_progress=self.config.show_progress,
+            progress_desc=f"{self.config.method}: TF-IDF index",
+            progress_position=self.config.progress_position,
+        )
         doc_indices = {document.docid: index for index, document in enumerate(documents)}
         samples: list[PackedSample] = []
 
@@ -1172,13 +1511,24 @@ def document_window_tokens(document: Document) -> int:
 
 
 def truncate_document_for_window(document: Document, max_tokens: int) -> tuple[Document, int]:
-    if document_window_tokens(document) <= max_tokens:
-        return document, 0
+    prepared, overflow, _ = _prepare_document_for_window(document, max_tokens)
+    return prepared, overflow
 
-    wrapper_tokens = count_tokens(format_document_for_window(Document(document.docid, "", document.metadata)))
+
+def _prepare_document_for_window(
+    document: Document,
+    max_tokens: int,
+) -> tuple[Document, int, int]:
+    original_tokens = document_window_tokens(document)
+    if original_tokens <= max_tokens:
+        return document, 0, original_tokens
+
+    empty_document = Document(document.docid, "", document.metadata)
+    wrapper_tokens = count_tokens(format_document_for_window(empty_document))
     content_budget = max(max_tokens - wrapper_tokens, 1)
     content, overflow = truncate_to_tokens(document.content, content_budget)
-    return Document(document.docid, content, document.metadata), overflow
+    prepared = Document(document.docid, content, document.metadata)
+    return prepared, overflow, document_window_tokens(prepared)
 
 
 def average_semantic_metrics(documents: list[Document]) -> tuple[float, float]:

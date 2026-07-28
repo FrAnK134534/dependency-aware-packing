@@ -57,6 +57,54 @@ def test_semantic_packer_groups_related_docs() -> None:
     assert any({"repo:a.md", "repo:b.md"}.issubset(group) for group in grouped_docids)
 
 
+@pytest.mark.parametrize("method", ["random", "same_repo", "bm25", "semantic"])
+def test_intra_method_parallelism_preserves_packed_output(method: str) -> None:
+    docs = [
+        Document(
+            f"repo-{repo}:src/file_{index}.py",
+            (
+                f"repository {repo} shared token dependency helper {index} "
+                + "implementation detail " * (index + 1)
+            ),
+            {"repo": f"repo-{repo}", "path": f"src/file_{index}.py"},
+        )
+        for repo in ("a", "b", "c")
+        for index in range(4)
+    ]
+
+    serial = build_packer(
+        PackingConfig(
+            method=method,
+            max_tokens=64,
+            seed=42,
+            intra_method_workers=1,
+        )
+    ).pack(docs)
+    parallel = build_packer(
+        PackingConfig(
+            method=method,
+            max_tokens=64,
+            seed=42,
+            intra_method_workers=16,
+        )
+    ).pack(docs)
+
+    assert [sample.to_json() for sample in parallel] == [
+        sample.to_json() for sample in serial
+    ]
+
+
+def test_intra_method_workers_are_capped_at_sixteen() -> None:
+    with pytest.raises(ValueError, match="between 1 and 16"):
+        build_packer(
+            PackingConfig(
+                method="random",
+                max_tokens=64,
+                intra_method_workers=17,
+            )
+        )
+
+
 def test_packer_reports_document_progress(capsys) -> None:
     docs = [
         Document("repo:a.md", "alpha beta", {"repo": "repo", "path": "a.md"}),
