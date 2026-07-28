@@ -14,6 +14,12 @@ from typing import Any
 from tqdm.auto import tqdm
 
 from dapacking.training.budget import resolve_training_budget
+from dapacking.training.resume import (
+    load_resume_training_state,
+    read_json_object,
+    resolve_resume_checkpoint,
+    validate_resume_configuration,
+)
 
 
 def parse_args() -> argparse.Namespace:
@@ -58,6 +64,13 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--trust-remote-code", action="store_true")
     parser.add_argument("--local-files-only", action="store_true")
     parser.add_argument("--report-to", default="none")
+    parser.add_argument(
+        "--resume-from-checkpoint",
+        help=(
+            "Resume a previous run from a checkpoint directory, or use 'auto' "
+            "to select the highest valid checkpoint under --output-dir."
+        ),
+    )
     return parser.parse_args()
 
 
@@ -71,10 +84,15 @@ def main() -> None:
         raise FileNotFoundError(
             f"validation packed JSONL does not exist: {args.validation_file}"
         )
+    resume_checkpoint = resolve_resume_checkpoint(
+        args.resume_from_checkpoint,
+        args.output_dir,
+    )
 
     _log_main(
         f"[START] run={args.run_name} rank={os.environ.get('RANK', '0')} "
-        f"world_size={os.environ.get('WORLD_SIZE', '1')} output={args.output_dir}"
+        f"world_size={os.environ.get('WORLD_SIZE', '1')} output={args.output_dir} "
+        f"resume={resume_checkpoint or 'none'}"
     )
     _log_main("[STAGE] importing PyTorch, Transformers, PEFT, and bitsandbytes support")
 
@@ -166,6 +184,35 @@ def main() -> None:
         print(json.dumps({"training_budget": budget.to_dict()}, ensure_ascii=False, indent=2), flush=True)
 
     is_main_process = _is_main_process()
+    resume_state = load_resume_training_state(
+        resume_checkpoint,
+        args.output_dir,
+        expected_active_tokens_per_step=budget.expected_active_tokens_per_step,
+    )
+    if resume_state is not None:
+        checkpoint_max_steps = resume_state.get("checkpoint_max_steps")
+        if (
+            checkpoint_max_steps is not None
+            and int(checkpoint_max_steps) != budget.max_steps
+        ):
+            raise ValueError(
+                "The checkpoint was created with max_steps="
+                f"{checkpoint_max_steps}, but the current configuration resolves "
+                f"max_steps={budget.max_steps}. Keep TARGET_ACTIVE_TOKENS, world "
+                "size, batch size, and gradient accumulation unchanged when resuming."
+            )
+        if int(resume_state["global_step"]) > budget.max_steps:
+            raise ValueError(
+                f"Checkpoint step {resume_state['global_step']} exceeds the current "
+                f"max_steps={budget.max_steps}."
+            )
+        _log_main(
+            f"[RESUME] checkpoint={resume_checkpoint} "
+            f"step={resume_state['global_step']}/{budget.max_steps} "
+            f"active_tokens={resume_state['active_tokens']} "
+            f"token_state_source={resume_state['active_tokens_source']}"
+        )
+
     run_manifest = {
         "status": "planned",
         "model": args.model,
@@ -186,10 +233,50 @@ def main() -> None:
         "learning_rate": args.learning_rate,
         "lr_scheduler_type": args.lr_scheduler_type,
         "seed": args.seed,
+        "bf16": args.bf16,
+        "load_in_4bit": args.load_in_4bit,
+        "gradient_checkpointing": args.gradient_checkpointing,
+        "lora_r": args.lora_r,
+        "lora_alpha": args.lora_alpha,
+        "lora_dropout": args.lora_dropout,
+        "target_modules": args.target_modules,
         "active_token_tolerance": args.active_token_tolerance,
         "budget": budget.to_dict(),
+        "resume_from_checkpoint": (
+            str(resume_checkpoint) if resume_checkpoint is not None else None
+        ),
+        "resumed_from_step": (
+            int(resume_state["global_step"]) if resume_state is not None else 0
+        ),
+        "resumed_active_tokens": (
+            int(resume_state["active_tokens"]) if resume_state is not None else 0
+        ),
+        "resume_active_tokens_source": (
+            str(resume_state["active_tokens_source"])
+            if resume_state is not None
+            else None
+        ),
     }
     budget_report_path = args.output_dir / "training_budget.json"
+    previous_manifest_path = (
+        resume_checkpoint.parent / "training_budget.json"
+        if resume_checkpoint is not None
+        else None
+    )
+    if (
+        is_main_process
+        and previous_manifest_path is not None
+        and previous_manifest_path.is_file()
+    ):
+        previous_manifest = read_json_object(previous_manifest_path)
+        validate_resume_configuration(previous_manifest, run_manifest)
+        run_manifest["resume_configuration_validated"] = True
+        run_manifest["previous_run_status"] = previous_manifest.get("status")
+        _log_main(
+            f"[RESUME] configuration validated against {previous_manifest_path}"
+        )
+    else:
+        run_manifest["resume_configuration_validated"] = False
     if is_main_process:
         _write_json(budget_report_path, run_manifest)
 
@@ -242,9 +329,9 @@ def main() -> None:
     )
 
     class ActiveTokenCounter:
-        def __init__(self) -> None:
+        def __init__(self, initial_total_global_tokens: int = 0) -> None:
             self.pending_local_tokens = None
-            self.total_global_tokens = 0
+            self.total_global_tokens = initial_total_global_tokens
 
         def add(self, token_count) -> None:
             count = token_count.detach().to(dtype=torch.long)
@@ -262,7 +349,13 @@ def main() -> None:
             self.total_global_tokens += int(global_tokens.item())
             self.pending_local_tokens = None
 
-    token_counter = ActiveTokenCounter()
+    initial_active_tokens = (
+        int(resume_state["active_tokens"]) if resume_state is not None else 0
+    )
+    initial_global_step = (
+        int(resume_state["global_step"]) if resume_state is not None else 0
+    )
+    token_counter = ActiveTokenCounter(initial_active_tokens)
 
     class ActiveTokenTrainer(Trainer):
         def compute_loss(self, model, inputs, return_outputs=False, **kwargs):
@@ -290,6 +383,8 @@ def main() -> None:
     class TrainingProgressCallback(TrainerCallback):
         def __init__(self) -> None:
             self.started_at = time.perf_counter()
+            self.initial_global_step = initial_global_step
+            self.initial_active_tokens = initial_active_tokens
 
         def on_train_begin(self, training_args, state, control, **kwargs):
             if state.is_world_process_zero:
@@ -300,11 +395,18 @@ def main() -> None:
                     "step": state.global_step,
                     "max_steps": state.max_steps,
                     "target_active_tokens": budget.target_active_tokens,
+                    "resume_from_checkpoint": (
+                        str(resume_checkpoint)
+                        if resume_checkpoint is not None
+                        else None
+                    ),
+                    "initial_active_tokens": self.initial_active_tokens,
                 }
                 _append_jsonl(progress_log_path, payload)
                 _log_main(
-                    f"[TRAIN] begin max_steps={state.max_steps} "
-                    f"target_active_tokens={budget.target_active_tokens}"
+                    f"[TRAIN] begin step={state.global_step}/{state.max_steps} "
+                    f"target_active_tokens={budget.target_active_tokens} "
+                    f"initial_active_tokens={self.initial_active_tokens}"
                 )
             return control
 
@@ -314,9 +416,14 @@ def main() -> None:
             elapsed = max(time.perf_counter() - self.started_at, 1e-9)
             step = int(state.global_step)
             max_steps = max(int(state.max_steps), 1)
-            step_rate = step / elapsed
+            session_steps = max(step - self.initial_global_step, 0)
+            step_rate = session_steps / elapsed
             eta_seconds = (max_steps - step) / step_rate if step_rate > 0 else None
             active_tokens = token_counter.total_global_tokens
+            session_active_tokens = max(
+                active_tokens - self.initial_active_tokens,
+                0,
+            )
             payload = {
                 "event": "training_log",
                 "timestamp": _timestamp(),
@@ -327,7 +434,8 @@ def main() -> None:
                 "elapsed_seconds": elapsed,
                 "eta_seconds": eta_seconds,
                 "active_tokens": active_tokens,
-                "active_tokens_per_second": active_tokens / elapsed,
+                "session_active_tokens": session_active_tokens,
+                "active_tokens_per_second": session_active_tokens / elapsed,
                 "gpu_peak_allocated_gib": _gpu_peak_allocated_gib(torch),
                 "metrics": _json_safe_mapping(logs),
             }
@@ -361,6 +469,21 @@ def main() -> None:
         def on_save(self, training_args, state, control, **kwargs):
             if state.is_world_process_zero:
                 checkpoint = Path(training_args.output_dir) / f"checkpoint-{state.global_step}"
+                active_token_state = {
+                    "version": 1,
+                    "timestamp": _timestamp(),
+                    "global_step": int(state.global_step),
+                    "max_steps": int(state.max_steps),
+                    "total_global_active_tokens": token_counter.total_global_tokens,
+                    "target_active_tokens": budget.target_active_tokens,
+                    "expected_active_tokens_per_step": (
+                        budget.expected_active_tokens_per_step
+                    ),
+                }
+                _write_json(
+                    checkpoint / "active_token_state.json",
+                    active_token_state,
+                )
                 _append_jsonl(
                     progress_log_path,
                     {
@@ -368,9 +491,14 @@ def main() -> None:
                         "timestamp": _timestamp(),
                         "step": state.global_step,
                         "path": str(checkpoint),
+                        "active_tokens": token_counter.total_global_tokens,
                     },
                 )
-                _log_main(f"[CHECKPOINT] step={state.global_step} path={checkpoint}")
+                _log_main(
+                    f"[CHECKPOINT] step={state.global_step} "
+                    f"active_tokens={token_counter.total_global_tokens} "
+                    f"path={checkpoint}"
+                )
             return control
 
         def on_train_end(self, training_args, state, control, **kwargs):
@@ -383,6 +511,11 @@ def main() -> None:
                         "timestamp": _timestamp(),
                         "step": state.global_step,
                         "active_tokens": token_counter.total_global_tokens,
+                        "session_active_tokens": max(
+                            token_counter.total_global_tokens
+                            - self.initial_active_tokens,
+                            0,
+                        ),
                         "elapsed_seconds": elapsed,
                     },
                 )
@@ -436,8 +569,15 @@ def main() -> None:
         data_collator=DataCollatorForLanguageModeling(tokenizer=tokenizer, mlm=False),
         callbacks=[ActiveTokenCallback(), TrainingProgressCallback()],
     )
-    _log_main("[STAGE] starting Trainer.train()")
-    trainer.train()
+    _log_main(
+        "[STAGE] starting Trainer.train() "
+        f"resume_from_checkpoint={resume_checkpoint or 'none'}"
+    )
+    trainer.train(
+        resume_from_checkpoint=(
+            str(resume_checkpoint) if resume_checkpoint is not None else None
+        )
+    )
     _log_main("[STAGE] saving final LoRA adapter and tokenizer")
     trainer.save_model(str(args.output_dir / "final_adapter"))
     if is_main_process:
@@ -583,9 +723,11 @@ def _sha256_file(path: Path) -> str:
 
 def _write_json(path: Path, payload: dict[str, Any]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("w", encoding="utf-8") as handle:
+    temporary_path = path.with_name(f".{path.name}.tmp")
+    with temporary_path.open("w", encoding="utf-8") as handle:
         json.dump(payload, handle, ensure_ascii=False, indent=2)
         handle.write("\n")
+    temporary_path.replace(path)
 
 
 def _append_jsonl(path: Path, payload: dict[str, Any]) -> None:

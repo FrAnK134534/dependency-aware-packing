@@ -70,6 +70,23 @@ JSONL，根据实际 tokenized 长度自动换算每种方法的 `max_steps`，�
 active tokens、tokens/s、ETA、loss 和显存峰值。机器重连后可执行
 `tail -f OUTPUT_DIR/training.log` 查看后台进度。
 
+## 断点续训
+
+训练默认每 `SAVE_STEPS=1000` 个 optimizer steps 保存一次
+`OUTPUT_DIR/checkpoint-<step>/`，并在 checkpoint 内记录
+`active_token_state.json`。中断后使用完全相同的训练命令和原
+`OUTPUT_DIR`，额外设置：
+
+```bash
+RESUME_FROM_CHECKPOINT=auto \
+bash training_server/scripts/run_7b_8k_qlora.sh
+```
+
+`auto` 会选择数字最大的、含 `trainer_state.json` 的 checkpoint。也可以将
+变量设为具体 checkpoint 目录。恢复时必须保持 packed JSONL、模型、token
+budget、GPU 数量、micro batch 和梯度累积不变；脚本会拒绝续接到不同的
+`max_steps`。
+
 活动实验只接受 `MAX_SEQ_LENGTH=8192` 或 `16384`。未显式设置梯度累积时，
 启动器分别使用 4 和 2，使满窗口条件下两种长度的最大 tokens/update 对齐。
 16K 输入必须读取对应的 `_16384.jsonl`，并使用独立的 `qwen7b_16k_*`

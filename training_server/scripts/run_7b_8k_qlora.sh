@@ -35,6 +35,7 @@ LORA_DROPOUT=${LORA_DROPOUT:-0.05}
 TARGET_MODULES=${TARGET_MODULES:-q_proj,k_proj,v_proj,o_proj,gate_proj,up_proj,down_proj}
 REPORT_TO=${REPORT_TO:-none}
 LOG_FILE=${LOG_FILE:-}
+RESUME_FROM_CHECKPOINT=${RESUME_FROM_CHECKPOINT:-}
 export TOKENIZERS_PARALLELISM=${TOKENIZERS_PARALLELISM:-false}
 export PYTHONUNBUFFERED=1
 
@@ -86,9 +87,16 @@ if [[ -z "${RUN_NAME}" ]]; then
   exit 2
 fi
 
-if [[ -d "${OUTPUT_DIR}" ]] && [[ -n "$(find "${OUTPUT_DIR}" -mindepth 1 -print -quit)" ]]; then
+if [[ -d "${OUTPUT_DIR}" ]] \
+  && [[ -n "$(find "${OUTPUT_DIR}" -mindepth 1 -print -quit)" ]] \
+  && [[ -z "${RESUME_FROM_CHECKPOINT}" ]]; then
   echo "OUTPUT_DIR is not empty: ${OUTPUT_DIR}" >&2
-  echo "Use a new run directory so checkpoints and budget reports are not overwritten." >&2
+  echo "Use a new run directory, or set RESUME_FROM_CHECKPOINT=auto to continue this run." >&2
+  exit 2
+fi
+
+if [[ "${RESUME_FROM_CHECKPOINT}" == "auto" ]] && [[ ! -d "${OUTPUT_DIR}" ]]; then
+  echo "RESUME_FROM_CHECKPOINT=auto requires an existing OUTPUT_DIR: ${OUTPUT_DIR}" >&2
   exit 2
 fi
 
@@ -129,6 +137,11 @@ if [[ -n "${MAX_VALIDATION_SAMPLES}" ]]; then
   VALIDATION_LIMIT_ARGS=(--max-validation-samples "${MAX_VALIDATION_SAMPLES}")
 fi
 
+RESUME_ARGS=()
+if [[ -n "${RESUME_FROM_CHECKPOINT}" ]]; then
+  RESUME_ARGS=(--resume-from-checkpoint "${RESUME_FROM_CHECKPOINT}")
+fi
+
 LOCAL_FILES_ARGS=()
 if [[ "${LOCAL_FILES_ONLY:-0}" == "1" ]]; then
   LOCAL_FILES_ARGS=(--local-files-only)
@@ -163,6 +176,7 @@ echo "[RUN] model=${MODEL} tokenizer=${TOKENIZER}"
 echo "[RUN] train_file=${TRAIN_FILE} records=$(wc -l < "${TRAIN_FILE}") bytes=$(wc -c < "${TRAIN_FILE}")"
 echo "[RUN] validation_file=${VALIDATION_FILE} records=$(wc -l < "${VALIDATION_FILE}") bytes=$(wc -c < "${VALIDATION_FILE}")"
 echo "[RUN] output_dir=${OUTPUT_DIR} run_name=${RUN_NAME} log_file=${LOG_FILE}"
+echo "[RUN] resume_from_checkpoint=${RESUME_FROM_CHECKPOINT:-none}"
 echo "[RUN] context=${CONTEXT_LABEL} GPUs=${NPROC_PER_NODE} max_seq_length=${MAX_SEQ_LENGTH} micro_batch=${MICRO_BATCH_SIZE} gradient_accumulation=${GRADIENT_ACCUMULATION_STEPS} global_sequences_per_step=${GLOBAL_BATCH_SIZE} max_tokens_per_update=${MAX_TOKENS_PER_UPDATE}"
 echo "[RUN] target_active_tokens=${TARGET_ACTIVE_TOKENS} max_steps=${MAX_STEPS:-auto} seed=${SEED}"
 echo "[RUN] learning_rate=${LEARNING_RATE} scheduler=${LR_SCHEDULER_TYPE} logging_steps=${LOGGING_STEPS} eval_steps=${EVAL_STEPS} save_steps=${SAVE_STEPS}"
@@ -207,6 +221,7 @@ TRAIN_COMMAND=(torchrun \
   --lora-dropout "${LORA_DROPOUT}" \
   --target-modules "${TARGET_MODULES}" \
   --report-to "${REPORT_TO}" \
+  "${RESUME_ARGS[@]}" \
   "${BF16_ARGS[@]}" \
   "${LOAD_4BIT_ARGS[@]}" \
   "${GRADIENT_CHECKPOINTING_ARGS[@]}" \

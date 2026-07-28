@@ -682,34 +682,110 @@ watch -n 2 nvidia-smi
 `training_progress.jsonl` 的最后时间戳。启动器退出时一定会写 `[DONE]`
 或 `[ERROR]`；不要只根据 GPU 利用率猜测任务状态。
 
-## 13. 公开 benchmark 主测评：通用能力
+### 12.5 训练中断或服务器断电后继续训练
 
-主结果不再以本项目的 `test_docs.jsonl`、packing matrix 或统一
-causal-LM loss 为中心，而是让原始基模和所有 adapter 完成同一组公开
-benchmark。这样比较的是训练后模型的公开任务能力，不会把“测试窗口如何
-packing”再次混入评价过程。
-
-### 13.1 任务范围与可比性边界
-
-DataSculpt 原论文的通用能力组包括 MMLU、TyDiQA、BBH 和 TREC。本项目采用：
-
-| 任务 | 本项目协议 | 主要指标 | 所在章节 |
-|---|---|---|---|
-| MMLU | zero-shot | accuracy | 本节 |
-| BBH | zero-shot | exact-match/任务组平均 | 本节 |
-| TyDiQA | zero-shot，11 个语言的 secondary task validation | macro F1、macro EM | 本节单独协议 |
-| TREC | LongBench 内置 few-shot prompt | classification score | 第 15 节 |
-
-这里的“同一组 benchmark”表示 benchmark 名称和任务族与 DataSculpt
-保持重合。由于公开论文没有给出所有 prompt、数据 revision 和预处理脚本，
-而且本项目只评 8K，因此本项目结果应标为：
+训练默认每 `SAVE_STEPS=1000` 个 optimizer steps 保存一次 checkpoint：
 
 ```text
-DataSculpt-overlap public benchmark suite, standardized 8K protocol
+training_server/outputs/<run>/checkpoint-1000/
+training_server/outputs/<run>/checkpoint-2000/
+...
 ```
 
-不能把本项目分数声称为原论文评测代码的逐位复现，也不能直接把本项目的
-8K 长上下文分数与原论文 32K/64K 结果做数值归因。
+首先查看现有 checkpoint：
+
+```bash
+RUN_DIR="training_server/outputs/qwen7b_8k_hard_gate_soft_fill_${BUDGET_LABEL}_seed42"
+find "${RUN_DIR}" -maxdepth 1 -type d -name 'checkpoint-*' -print | sort -V
+```
+
+如果使用 Hard-Gate Soft-Fill，断电或中断后直接重新进入项目目录，重新设置原来
+的预算和上下文变量，然后执行：
+
+```bash
+export TARGET_ACTIVE_TOKENS=1000000000
+export BUDGET_LABEL=1b
+export CONTEXT_TOKENS=8192
+export CONTEXT_LABEL=8k
+
+MODEL=Qwen/Qwen2.5-Coder-7B \
+TRAIN_FILE="packing_strategies/outputs/repo_main/train_${CONTEXT_TOKENS}_hard_soft/dependency_aware_hard_gate_soft_fill_${CONTEXT_TOKENS}.jsonl" \
+VALIDATION_FILE="packing_strategies/outputs/repo_main/validation_${CONTEXT_TOKENS}_hard_soft/dependency_aware_hard_gate_soft_fill_${CONTEXT_TOKENS}.jsonl" \
+OUTPUT_DIR="training_server/outputs/qwen7b_${CONTEXT_LABEL}_hard_gate_soft_fill_${BUDGET_LABEL}_seed42" \
+RUN_NAME="qwen7b_${CONTEXT_LABEL}_hard_gate_soft_fill_${BUDGET_LABEL}_seed42" \
+MAX_SEQ_LENGTH="${CONTEXT_TOKENS}" \
+TARGET_ACTIVE_TOKENS="${TARGET_ACTIVE_TOKENS}" \
+SEED=42 \
+NPROC_PER_NODE=8 \
+RESUME_FROM_CHECKPOINT=auto \
+bash training_server/scripts/run_7b_8k_qlora.sh
+```
+
+其中：
+
+```text
+OUTPUT_DIR
+```
+
+必须和中断前完全相同。`RESUME_FROM_CHECKPOINT=auto` 会在该目录中寻找数字最大
+且包含 `trainer_state.json` 的 checkpoint，然后恢复 LoRA 权重、优化器、
+学习率调度器、训练 step、数据位置、随机状态和累计 active-token 数量。
+
+如果不想自动选择，也可以把完整命令中的变量改成：
+
+```bash
+RESUME_FROM_CHECKPOINT="training_server/outputs/qwen7b_8k_hard_gate_soft_fill_1b_seed42/checkpoint-3000"
+```
+
+恢复成功时日志会出现：
+
+```text
+[RESUME] checkpoint=.../checkpoint-3000 step=3000/... active_tokens=...
+[RESUME] configuration validated against .../training_budget.json
+[TRAIN] begin step=3000/...
+```
+
+恢复时必须保持以下内容不变：
+
+```text
+MODEL
+TRAIN_FILE
+VALIDATION_FILE
+OUTPUT_DIR
+TARGET_ACTIVE_TOKENS
+MAX_SEQ_LENGTH
+NPROC_PER_NODE
+MICRO_BATCH_SIZE
+GRADIENT_ACCUMULATION_STEPS
+LoRA 配置
+SEED
+```
+
+如果这些设置导致新的 `max_steps` 或配置与原运行不同，脚本会报错退出，防止把
+两次不同实验错误地拼接起来。checkpoint 之后、下一次保存之前完成的 steps 会
+丢失；希望减少断电损失时可以在原始命令和恢复命令中都设置
+`SAVE_STEPS=500`。
+
+这里的断点续训与 `GRADIENT_CHECKPOINTING=1` 不同：前者用于服务器中断后的
+恢复，后者只是用额外计算换取更低 GPU 显存。
+
+## 13. 公开 benchmark：唯一通用能力护栏
+
+公开主结果不再以本项目的 `test_docs.jsonl`、packing matrix 或统一
+causal-LM loss 为中心。通用任务只保留 **MMLU zero-shot**，用于检查继续
+训练是否明显破坏基模的一般知识与推理能力；它不是本项目方法有效性的主要
+证据，也不与代码 benchmark 求混合平均。
+
+### 13.1 固定协议与可比性边界
+
+| 任务 | 协议 | 主要指标 | 角色 |
+|---|---|---|---|
+| MMLU | zero-shot | accuracy | 通用能力护栏 |
+
+移除 BBH、TyDiQA、TREC 以及其他非代码任务，可以避免有限计算预算被与
+“跨文件代码依赖学习”关系较弱的任务分散。DataSculpt 原论文中的通用任务
+结果只作背景参照；本项目不会把这一套精简协议声称为原论文评测代码的严格
+复现。
 
 所有候选统一使用：
 
@@ -724,8 +800,8 @@ checkpoint: 每个训练 run 的 final_adapter
 ```
 
 这里使用的是 base coder model，不是 instruct/chat model，所以不要加
-`--apply_chat_template`。公开 test 只在方法、训练预算和 checkpoint
-选择规则全部冻结后正式运行，所有正式命令均覆盖完整 benchmark。
+`--apply_chat_template`。MMLU 只在方法、训练预算和 checkpoint 选择规则
+全部冻结后正式运行；不设置 `--limit` 或 `max_samples`。
 
 ### 13.2 固定公开评测工具
 
@@ -749,7 +825,7 @@ git -C "${HARNESS_DIR}" checkout "${HARNESS_COMMIT}"
 
 git -C "${HARNESS_DIR}" rev-parse HEAD
 "${HARNESS_VENV}/bin/lm-eval" validate \
-  --tasks mmlu,bbh_zeroshot
+  --tasks mmlu
 ```
 
 如果目录已经存在，不要再次 clone；直接检查 `rev-parse HEAD` 是否等于
@@ -757,7 +833,7 @@ git -C "${HARNESS_DIR}" rev-parse HEAD
 cache、harness commit、完整结果 JSON 和 sample log。不同方法不得更换
 harness commit、dataset cache 或 task YAML。
 
-### 13.3 MMLU 与 BBH：base 和所有 adapter
+### 13.3 MMLU：base 和所有 adapter
 
 顺序正式评测 base 和全部 adapter：
 
@@ -791,111 +867,25 @@ do
   "${LM_EVAL}" run \
     --model hf \
     --model_args "${MODEL_ARGS}" \
-    --tasks mmlu bbh_zeroshot \
+    --tasks mmlu \
     --num_fewshot 0 \
     --batch_size 1 \
     --seed 42 \
     --check_integrity \
     --cache_requests \
     --log_samples \
-    --output_path "${BENCH_ROOT}/results/${CANDIDATE}/general"
+    --output_path "${BENCH_ROOT}/results/${CANDIDATE}/mmlu"
 done
 BASH
 ```
 
-### 13.4 TyDiQA：固定 LightEval 子协议
+### 13.4 结果表与判断顺序
 
-当前固定的 `lm-evaluation-harness` 不含 TyDiQA，因此不能用一个名字相近
-但数据或 prompt 不同的任务代替。另建一个 LightEval v0.6.0 环境：
+论文通用能力表只保留：
 
-```bash
-BENCH_ROOT=evaluation/outputs/public_benchmarks
-LIGHTEVAL_DIR="${BENCH_ROOT}/tools/lighteval"
-LIGHTEVAL_VENV="${BENCH_ROOT}/venvs/lighteval"
-LIGHTEVAL_COMMIT=a11a1b24dc340b220a88c8f96ffbc068cdc24c1d
-
-python3 -m venv "${LIGHTEVAL_VENV}"
-"${LIGHTEVAL_VENV}/bin/python" -m pip install --upgrade pip
-git clone https://github.com/huggingface/lighteval.git "${LIGHTEVAL_DIR}"
-git -C "${LIGHTEVAL_DIR}" checkout "${LIGHTEVAL_COMMIT}"
-"${LIGHTEVAL_VENV}/bin/python" -m pip install \
-  -e "${LIGHTEVAL_DIR}[accelerate,multilingual]"
-"${LIGHTEVAL_VENV}/bin/python" -m pip install "peft>=0.14,<0.19"
-
-git -C "${LIGHTEVAL_DIR}" rev-parse HEAD
-"${LIGHTEVAL_VENV}/bin/lighteval" tasks --list | rg tydiqa_
-```
-
-固定任务为公开 `google-research-datasets/tydiqa` 的 `secondary_task`
-validation split；对 English、Arabic、Bengali、Finnish、Indonesian、
-Japanese、Korean、Swahili、Russian、Telugu、Thai 共 11 个语言做
-zero-shot：
-
-```bash
-TYDI_TASKS=lighteval\|tydiqa_eng\|0\|0,lighteval\|tydiqa_ara\|0\|0,lighteval\|tydiqa_ben\|0\|0,lighteval\|tydiqa_fin\|0\|0,lighteval\|tydiqa_ind\|0\|0,lighteval\|tydiqa_jpn\|0\|0,lighteval\|tydiqa_kor\|0\|0,lighteval\|tydiqa_swa\|0\|0,lighteval\|tydiqa_rus\|0\|0,lighteval\|tydiqa_tel\|0\|0,lighteval\|tydiqa_tha\|0\|0
-
-"${LIGHTEVAL_VENV}/bin/lighteval" accelerate \
-  --model_args pretrained=Qwen/Qwen2.5-Coder-7B,tokenizer=Qwen/Qwen2.5-Coder-7B,dtype=bfloat16,max_length=8192 \
-  --tasks "${TYDI_TASKS}" \
-  --override_batch_size 1 \
-  --cache_dir "${BENCH_ROOT}/cache/huggingface" \
-  --output_dir "${BENCH_ROOT}/results/base/tydiqa" \
-  --save_details
-```
-
-LightEval v0.6.0 的 adapter 需要 YAML。以 hard-soft 为例，新建
-`evaluation/outputs/public_benchmarks/configs/tydiqa_hard_gate_soft_fill.yaml`：
-
-```yaml
-model:
-  type: base
-  base_params:
-    model_args: "pretrained=training_server/outputs/qwen7b_8k_hard_gate_soft_fill_1b_seed42/final_adapter,tokenizer=Qwen/Qwen2.5-Coder-7B,max_length=8192"
-    dtype: "bfloat16"
-    compile: false
-  merged_weights:
-    delta_weights: false
-    adapter_weights: true
-    base_model: "Qwen/Qwen2.5-Coder-7B"
-  generation:
-    multichoice_continuations_start_space: null
-```
-
-YAML 不会自动展开 shell 中的 `BUDGET_LABEL`。如果训练预算不是默认的
-1B，需要把 `model_args` 中 adapter 目录的 `1b` 手动改成实际预算标签。
-
-然后运行：
-
-```bash
-"${LIGHTEVAL_VENV}/bin/lighteval" accelerate \
-  --model_config_path evaluation/outputs/public_benchmarks/configs/tydiqa_hard_gate_soft_fill.yaml \
-  --tasks "${TYDI_TASKS}" \
-  --override_batch_size 1 \
-  --cache_dir "${BENCH_ROOT}/cache/huggingface" \
-  --output_dir "${BENCH_ROOT}/results/hard_gate_soft_fill/tydiqa" \
-  --save_details
-```
-
-为 random、semantic、DataSculpt 和 hard-only 各复制一份 YAML，只替换
-`pretrained` adapter 路径和 `output_dir`，其余字段不得变化，然后分别运行
-完整 TyDiQA 任务。
-
-最终报告每个语言的 F1/EM，以及 11-language macro F1、macro EM。并在
-`evaluation/outputs/public_benchmarks/tydiqa_protocol.json` 冻结 LightEval
-commit、dataset fingerprint、task names、prompt 样例、metric 版本和
-`max_length=8192`。只有 manifest 完整且所有候选均完成正式评测后，才能汇总
-TyDiQA 结果；不能用部分候选结果求平均。
-
-### 13.5 结果表与判断顺序
-
-每个任务先保留原始指标，再统一换算到 0–100 仅用于展示。不要把 MMLU、
-BBH、TyDiQA 和后面的 ROUGE-L、F1、EditSim 不加说明地求一个总平均。
-
-论文通用能力表建议使用：
-
-| Candidate | MMLU 0-shot | BBH 0-shot | TyDiQA macro F1 | TyDiQA macro EM | TREC few-shot | Seed |
-|---|---:|---:|---:|---:|---:|---:|
-| base / random / semantic / DataSculpt / hard-only / hard-soft | 待测 | 待测 | 待测 | 待测 | 待测 | 42 |
+| Candidate | MMLU 0-shot | Δ vs base | Δ vs random | Δ vs DataSculpt | Seed |
+|---|---:|---:|---:|---:|---:|
+| base / random / semantic / DataSculpt / hard-only / hard-soft | 待测 | 待测 | 待测 | 待测 | 42 |
 
 判断顺序：
 
@@ -903,196 +893,152 @@ BBH、TyDiQA 和后面的 ROUGE-L、F1、EditSim 不加说明地求一个总平�
    commit 是否一致。
 2. 报告每个 adapter 相对 base、random 和 DataSculpt 的绝对分数差。
 3. 多个训练 seed 分别完成同一公开评测，再报告 mean ± standard deviation。
-4. 公开 benchmark 是主要外部效果证据；第 14 节 context gain 是机制证据。
+4. 第 14 节代码 benchmark 是主要外部效果证据；第 15 节 context gain
+   是最后的机制验证。
 5. 原来的 `score_causal_lm_loss.py` 只保留为 held-out code
    建模诊断，不再进入公开 benchmark 主结果，也不需要先构建 test packing
    matrix。
 
-## 14. 构建、计算并汇总 context gain
+## 14. 公开代码 benchmark：主要外部效果证据
 
-### 14.1 构建公用评测输入
+本节只使用公开代码任务。所有候选必须使用相同的公开数据 revision、prompt、
+截断规则、生成参数和官方 metric；`test_docs.jsonl`、packing matrix 与自建
+代码题不能混入公开主表。
 
-下面两个文件只需要构建一次。后续所有训练方法都必须使用这两个
-完全相同的评测输入，否则 context gain 不能公平比较。
+### 14.1 任务矩阵与证据角色
 
-```bash
-mkdir -p evaluation/outputs/repo_main
+| 任务 | 主要能力 | 主要指标 | 结果角色 |
+|---|---|---|---|
+| RepoBench-P | 仓库级跨文件代码补全 | EditSim | 主结果 |
+| CrossCodeEval | 跨文件代码上下文利用 | EM、EditSim、Identifier F1 | 主结果 |
+| RepoQA | 长仓库中的目标函数定位与理解 | official retrieval score | 主结果与长度外推 |
+| LCC | 长代码补全 | EditSim | 支持结果 |
+| HumanEval+ | 单函数代码功能正确性 | Pass@1 | 功能护栏 |
 
-python evaluation/scripts/build_dependency_validation.py \
-  --documents dataset_preparation/datasets/repo_main/splits/validation_docs.jsonl \
-  --edges dependency_graph/generated_graphs/repo_main/splits/validation_edges.jsonl \
-  --output evaluation/outputs/repo_main/dependency_validation.jsonl \
-  --tokenizer Qwen/Qwen2.5-Coder-7B
+主结论优先看 RepoBench-P、CrossCodeEval 和 RepoQA，因为它们最直接检验
+仓库级或跨文件上下文；LCC 检验长代码续写；HumanEval+ 只检查继续训练是否
+破坏短程代码生成能力。五项指标逐项报告，不求一个混合总分。
 
-python evaluation/scripts/build_context_gain_controls.py \
-  --documents dataset_preparation/datasets/repo_main/splits/validation_docs.jsonl \
-  --edges dependency_graph/generated_graphs/repo_main/splits/validation_edges.jsonl \
-  --output evaluation/outputs/repo_main/context_gain_controls.jsonl \
-  --tokenizer Qwen/Qwen2.5-Coder-7B \
-  --max-examples-per-control 200
-```
+### 14.2 LCC 与 RepoBench-P：本仓库可直接执行
 
-`dependency_validation.jsonl` 保存真实 dependency pair；
-`context_gain_controls.jsonl` 保存 `same_group_non_edge` 和
-`random_cross_group` 两类负控。
-
-### 14.2 对一个训练后模型计算 context gain
-
-先设置方法名和 adapter 路径。下面以 semantic baseline 为例：
+两项任务继续使用第 13 节固定的 `lm-evaluation-harness`，总输入与生成长度
+固定为 8192。先验证任务名：
 
 ```bash
-CONTEXT_TOKENS=8192
-CONTEXT_LABEL="$((CONTEXT_TOKENS / 1024))k"
-METHOD=semantic
-ADAPTER_DIR="training_server/outputs/qwen7b_${CONTEXT_LABEL}_semantic_${BUDGET_LABEL}_seed42/final_adapter"
-
-python evaluation/scripts/score_dependency_validation.py \
-  --model Qwen/Qwen2.5-Coder-7B \
-  --adapter "$ADAPTER_DIR" \
-  --input evaluation/outputs/repo_main/dependency_validation.jsonl \
-  --output "evaluation/outputs/qwen7b_${CONTEXT_LABEL}_${METHOD}_${BUDGET_LABEL}_seed42_context_gain.jsonl" \
-  --max-seq-length "${CONTEXT_TOKENS}" \
-  --bf16
-
-python evaluation/scripts/score_dependency_validation.py \
-  --model Qwen/Qwen2.5-Coder-7B \
-  --adapter "$ADAPTER_DIR" \
-  --input evaluation/outputs/repo_main/context_gain_controls.jsonl \
-  --output "evaluation/outputs/qwen7b_${CONTEXT_LABEL}_${METHOD}_${BUDGET_LABEL}_seed42_control_gain.jsonl" \
-  --max-seq-length "${CONTEXT_TOKENS}" \
-  --bf16
-
-python evaluation/scripts/summarize_context_gain.py \
-  --input "${METHOD}=evaluation/outputs/qwen7b_${CONTEXT_LABEL}_${METHOD}_${BUDGET_LABEL}_seed42_context_gain.jsonl" \
-  --input "${METHOD}=evaluation/outputs/qwen7b_${CONTEXT_LABEL}_${METHOD}_${BUDGET_LABEL}_seed42_control_gain.jsonl" \
-  --output-csv "evaluation/outputs/qwen7b_${CONTEXT_LABEL}_${METHOD}_${BUDGET_LABEL}_seed42_context_gain_summary.csv" \
-  --output-md "evaluation/outputs/qwen7b_${CONTEXT_LABEL}_${METHOD}_${BUDGET_LABEL}_seed42_context_gain_summary.md"
-
-cat "evaluation/outputs/qwen7b_${CONTEXT_LABEL}_${METHOD}_${BUDGET_LABEL}_seed42_context_gain_summary.md"
+BENCH_ROOT=evaluation/outputs/public_benchmarks
+"${BENCH_ROOT}/venvs/lm_eval/bin/lm-eval" validate \
+  --tasks longbench_lcc,longbench_repobench-p
 ```
 
-这四步使用同一个 `METHOD`，因此不需要手工重复修改输入和输出
-文件名。对每个样本，基础计算是：
-
-```text
-context_gain = loss_without_dependency - loss_with_dependency
-```
-
-`context_gain > 0` 表示加入候选上下文后，模型预测目标文档的
-token-level loss 降低；数值越大，该上下文对这个样本的帮助越大。
-
-基模也应对同一 dependency/control 文件各运行一次：使用相同命令但删除
-`--adapter "$ADAPTER_DIR"`，并把输出方法名改为 `base`。这样可以区分“基模
-本来就能利用 dependency”与“某种 packing 继续训练带来的额外提升”。
+再对 base 和全部 adapter 运行完整任务：
 
 ```bash
-python evaluation/scripts/score_dependency_validation.py \
-  --model Qwen/Qwen2.5-Coder-7B \
-  --input evaluation/outputs/repo_main/dependency_validation.jsonl \
-  --output "evaluation/outputs/qwen7b_${CONTEXT_LABEL}_base_context_gain.jsonl" \
-  --max-seq-length "${CONTEXT_TOKENS}" \
-  --bf16
+bash <<'BASH'
+set -euo pipefail
 
-python evaluation/scripts/score_dependency_validation.py \
-  --model Qwen/Qwen2.5-Coder-7B \
-  --input evaluation/outputs/repo_main/context_gain_controls.jsonl \
-  --output "evaluation/outputs/qwen7b_${CONTEXT_LABEL}_base_control_gain.jsonl" \
-  --max-seq-length "${CONTEXT_TOKENS}" \
-  --bf16
+BENCH_ROOT=evaluation/outputs/public_benchmarks
+LM_EVAL="${BENCH_ROOT}/venvs/lm_eval/bin/lm-eval"
+MODEL=Qwen/Qwen2.5-Coder-7B
+export HF_HOME="${BENCH_ROOT}/cache/huggingface"
+
+TASKS=(longbench_lcc longbench_repobench-p)
+declare -A ADAPTERS=(
+  [random]=training_server/outputs/qwen7b_8k_random_${BUDGET_LABEL}_seed42/final_adapter
+  [semantic]=training_server/outputs/qwen7b_8k_semantic_${BUDGET_LABEL}_seed42/final_adapter
+  [datasculpt_original]=training_server/outputs/qwen7b_8k_datasculpt_original_${BUDGET_LABEL}_seed42/final_adapter
+  [high_precision_hard_only]=training_server/outputs/qwen7b_8k_high_precision_hard_only_${BUDGET_LABEL}_seed42/final_adapter
+  [hard_gate_soft_fill]=training_server/outputs/qwen7b_8k_hard_gate_soft_fill_${BUDGET_LABEL}_seed42/final_adapter
+)
+
+for CANDIDATE in \
+  base random semantic datasculpt_original \
+  high_precision_hard_only hard_gate_soft_fill
+do
+  MODEL_ARGS="pretrained=${MODEL},tokenizer=${MODEL},dtype=bfloat16,max_length=8192,truncation=True,parallelize=True"
+  if [[ "${CANDIDATE}" != base ]]; then
+    test -f "${ADAPTERS[$CANDIDATE]}/adapter_config.json"
+    MODEL_ARGS="${MODEL_ARGS},peft=${ADAPTERS[$CANDIDATE]}"
+  fi
+
+  "${LM_EVAL}" run \
+    --model hf \
+    --model_args "${MODEL_ARGS}" \
+    --tasks "${TASKS[@]}" \
+    --num_fewshot 0 \
+    --batch_size 1 \
+    --seed 42 \
+    --check_integrity \
+    --cache_requests \
+    --log_samples \
+    --output_path "${BENCH_ROOT}/results/${CANDIDATE}/code_completion_8k"
+done
+BASH
 ```
 
-汇总报告的主要指标如下：
+当前 harness 会为 `max_gen_toks` 预留空间后从左侧截断过长 prompt，所以
+manifest 必须记录 harness commit、数据 fingerprint、任务 YAML、
+`max_length=8192`、各任务 `max_gen_toks` 和截断方向。
 
-| 指标 | 计算与含义 | 如何解读 |
-|---|---|---|
-| `N` | 参与统计的样本数 | 太少时结论不稳定，分 relation 结果尤其要检查 |
-| `Mean` | 所有样本 context gain 的算术平均 | 越高越好，但容易被少数极端样本拉高 |
-| `95% CI` | 对 mean 做 2000 次 bootstrap 重采样得到的 95% 置信区间 | 整个区间高于 0 说明该方法在当前样本上有稳定正增益；这不等于方法间的配对显著性检验 |
-| `Median` | context gain 的中位数 | 表示“典型样本”的效果，对极端值不敏感 |
-| `Trimmed mean` | 去掉最高和最低各 5% 样本后的平均值 | 若它远低于 mean，说明平均增益主要来自少数大增益样本 |
-| `Token-weighted` | 按每个目标文档的有效 token 数对 gain 加权 | 避免极短样本和长样本在整体 token 效果上拥有完全相同的权重 |
-| `Positive rate` | `context_gain > 0` 的样本比例 | 越高说明改善覆盖的样本越广，而不是只改善少数样本 |
-| `Macro relation mean` | 先分别计算每种 relation 的 mean，再对 relation 等权平均 | 避免样本数多的 relation 完全主导总体结论 |
-| `Relation breakdown` | 分 `import`、`test_source`、`hyperlink` 等关系单独统计 | 用于找出哪些 dependency 真正有效，哪些关系噪声较大 |
-| `Specific margin` | dependency mean 减去 `same_group_non_edge` mean | 大于 0 才更能说明优势来自具体 dependency，而不只是同 repo 上下文 |
-| `same_group_non_edge` | 与目标同 repo/group，但图中没有 dependency edge 的对照样本 | 控制“只要来自同一 repo 就有帮助”的混淆因素 |
-| `random_cross_group` | 从其他 repo/group 随机选取的对照样本 | 表示几乎没有结构关系时的 context-gain 底线 |
+### 14.3 CrossCodeEval：跨文件补全主测评
 
-在 CSV 中还会保存 `mean_loss_without_dependency`、
-`mean_loss_with_dependency`、标准差、P05/P95、最小/最大值和目标 token 总数，
-便于后续做更细的误差分析。不能只看一个 mean 就判定方法有效；
-至少应同时检查 CI、median、trimmed mean、positive rate 和
-specific margin。
+使用 `amazon-science/cceval` 官方数据、prompt 构建和 metric，冻结官方
+repository commit 与四种语言数据 revision。正式流程为：
 
-评测其他训练方法时，只替换这两行，然后重复上面两条打分命令和汇总命令。
+1. 对每个候选分别生成 `current-file-only` 和官方
+   `retrieval-with-reference` 两套预测，prompt 与 retrieved files 对所有
+   候选完全相同。
+2. 生成统一使用 greedy decoding、相同 stop sequence、相同 8K 上限；不得
+   为某个方法单独调 retrieval 数量或 prompt 模板。
+3. 用官方脚本计算 EM、EditSim 和 Identifier F1，并额外报告
+   `with-reference - current-file-only`，但不把该差值与第 15 节的
+   loss-based context gain 混为同一个指标。
+4. Python 作为主表；只有对应语言进入了训练语料时，Java、TypeScript 和 C#
+   才进入扩展表。
 
-评测 random packing baseline 时使用：
+本仓库当前没有 CrossCodeEval 的 PEFT 生成适配器。正式开跑前必须先把官方
+commit、输入输出 schema 和 adapter 加载封装接入
+`evaluation/scripts/`，并用一个候选完成 schema/metric 一致性检查；在这项
+接入完成前不得填写正式分数。
 
-```bash
-METHOD=random
-ADAPTER_DIR="training_server/outputs/qwen7b_${CONTEXT_LABEL}_random_${BUDGET_LABEL}_seed42/final_adapter"
-```
+### 14.4 RepoQA：代码长上下文与长度外推
 
-评测 High-Precision Hard-only 时使用：
+使用 EvalPlus 官方 RepoQA 的 `searching needle function` 任务。所有方法
+共用相同 repository snapshot、needle target、prompt 和 metric。分别在
+8K、16K、32K、64K code-context size 上运行：
 
-```bash
-METHOD=high_precision_hard_only
-ADAPTER_DIR="training_server/outputs/qwen7b_${CONTEXT_LABEL}_high_precision_hard_only_${BUDGET_LABEL}_seed42/final_adapter"
-```
+- 8K 是与训练长度对齐的主结果；
+- 16K、32K、64K 单列为代码长度外推；
+- 超过 8K 的测试不截断回 8K，也不与 8K 分数求平均；
+- PEFT adapter 若需先合并为临时完整模型，所有候选使用同一合并脚本和
+  dtype，合并产物只放在 gitignored 的 `evaluation/outputs/`。
 
-或者评测 Hard-Soft：
+RepoQA 的价值在于它仍是代码仓库任务，同时可以回答“8K 训练后的 adapter
+能否在模型原生上下文范围内外推”这一问题，因此原来的通用 K-V、Needle 和
+PassageRetrieval-en 全部删除。
 
-```bash
-METHOD=hard_gate_soft_fill
-ADAPTER_DIR="training_server/outputs/qwen7b_${CONTEXT_LABEL}_hard_gate_soft_fill_${BUDGET_LABEL}_seed42/final_adapter"
-```
+### 14.5 HumanEval+：功能正确性护栏
 
-DataSculpt 同理：
+使用 EvalPlus 的 HumanEval+ 完整测试和官方 Pass@1。固定 greedy decoding、
+prompt、stop sequence、EvalPlus version、dataset hash 和生成数。模型生成
+代码只能在官方 Docker/隔离 runner 中执行，不能直接在训练服务器宿主环境
+运行。安全 runner 与 PEFT/合并模型协议冻结前记为
+`pending_safe_runner`，不得用 HumanEval 原版或少量样本临时替代。
 
-```bash
-METHOD=datasculpt_original
-ADAPTER_DIR="training_server/outputs/qwen7b_${CONTEXT_LABEL}_datasculpt_original_${BUDGET_LABEL}_seed42/final_adapter"
-```
+### 14.6 汇总与判断顺序
 
-每个方法都会产生两个原始打分结果和两个汇总文件：
+| Candidate | RepoBench-P | CrossCodeEval | RepoQA 8K | LCC | HumanEval+ | Seed |
+|---|---:|---:|---:|---:|---:|---:|
+| base / random / semantic / DataSculpt / hard-only / hard-soft | 待测 | 待测 | 待测 | 待测 | 待测 | 42 |
 
-```text
-qwen7b_8k_<method>_<budget>_seed42_context_gain.jsonl
-qwen7b_8k_<method>_<budget>_seed42_control_gain.jsonl
-qwen7b_8k_<method>_<budget>_seed42_context_gain_summary.csv
-qwen7b_8k_<method>_<budget>_seed42_context_gain_summary.md
-```
+另建 RepoQA 16K/32K/64K 长度外推表。每个任务都报告 absolute score、
+delta vs base、delta vs random、delta vs DataSculpt，以及多训练 seed 的
+mean ± standard deviation。判断顺序是：
 
-### 14.3 生成多方法对比报告
-
-当 random、semantic、DataSculpt 和 dependency-aware 都完成两类打分后，执行：
-
-```bash
-CONTEXT_LABEL=8k
-
-python evaluation/scripts/summarize_context_gain.py \
-  --input "base=evaluation/outputs/qwen7b_${CONTEXT_LABEL}_base_context_gain.jsonl" \
-  --input "base=evaluation/outputs/qwen7b_${CONTEXT_LABEL}_base_control_gain.jsonl" \
-  --input "random=evaluation/outputs/qwen7b_${CONTEXT_LABEL}_random_${BUDGET_LABEL}_seed42_context_gain.jsonl" \
-  --input "random=evaluation/outputs/qwen7b_${CONTEXT_LABEL}_random_${BUDGET_LABEL}_seed42_control_gain.jsonl" \
-  --input "semantic=evaluation/outputs/qwen7b_${CONTEXT_LABEL}_semantic_${BUDGET_LABEL}_seed42_context_gain.jsonl" \
-  --input "semantic=evaluation/outputs/qwen7b_${CONTEXT_LABEL}_semantic_${BUDGET_LABEL}_seed42_control_gain.jsonl" \
-  --input "datasculpt=evaluation/outputs/qwen7b_${CONTEXT_LABEL}_datasculpt_original_${BUDGET_LABEL}_seed42_context_gain.jsonl" \
-  --input "datasculpt=evaluation/outputs/qwen7b_${CONTEXT_LABEL}_datasculpt_original_${BUDGET_LABEL}_seed42_control_gain.jsonl" \
-  --input "high_precision_hard_only=evaluation/outputs/qwen7b_${CONTEXT_LABEL}_high_precision_hard_only_${BUDGET_LABEL}_seed42_context_gain.jsonl" \
-  --input "high_precision_hard_only=evaluation/outputs/qwen7b_${CONTEXT_LABEL}_high_precision_hard_only_${BUDGET_LABEL}_seed42_control_gain.jsonl" \
-  --input "hard_gate_soft_fill=evaluation/outputs/qwen7b_${CONTEXT_LABEL}_hard_gate_soft_fill_${BUDGET_LABEL}_seed42_context_gain.jsonl" \
-  --input "hard_gate_soft_fill=evaluation/outputs/qwen7b_${CONTEXT_LABEL}_hard_gate_soft_fill_${BUDGET_LABEL}_seed42_control_gain.jsonl" \
-  --output-csv "evaluation/outputs/context_gain_${CONTEXT_LABEL}_method_comparison.csv" \
-  --output-md "evaluation/outputs/context_gain_${CONTEXT_LABEL}_method_comparison.md"
-
-cat "evaluation/outputs/context_gain_${CONTEXT_LABEL}_method_comparison.md"
-```
-
-同一方法的 dependency 文件和 control 文件使用相同 `NAME=PATH` 中的
-`NAME`，汇总脚本会将它们组合，但不会把 control 记录混入 dependency
-均值。正式比较前还必须确认各方法使用相同的评测 sample IDs、
-base model、tokenizer、训练 active-token budget 和 seed。
+1. 先确认候选使用完全相同的样本、prompt、工具 commit 和生成配置；
+2. 先看三个跨文件/仓库级主任务，再看 LCC 与 HumanEval+ 护栏；
+3. 不跨指标求总平均，也不把长度外推与 8K 主结果混合；
+4. 公共代码 benchmark 证明外部任务效果，第 15 节再验证提升是否确实来自
+   对 dependency context 的利用。
 
 ## 15. 公开长上下文与代码 benchmark：8K 主测评与长度外推
 

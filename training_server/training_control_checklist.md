@@ -133,6 +133,10 @@ GRADIENT_ACCUMULATION_STEPS=4
 SEED=42
 ```
 
+中断恢复时必须复用同一个 `OUTPUT_DIR` 并设置
+`RESUME_FROM_CHECKPOINT=auto`（或具体 checkpoint 路径）。续训时不得改变
+token budget、数据文件、world size、micro batch、梯度累积、模型或 seed。
+
 训练器会对完整 packed JSONL 做预 tokenization，根据每种 packing 的平均
 active tokens/window 自动换算 `max_steps`。每个运行目录的
 `training_budget.json` 会记录目标值、估算值、实际值和偏差。正式比较前确认
