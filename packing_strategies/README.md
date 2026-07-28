@@ -50,9 +50,14 @@ Single-method and standalone summary wrappers are archived under
 python packing_strategies/scripts/run_packing_matrix.py \
   --input tests/fixtures/dataset_preparation/code_documents.jsonl \
   --output-dir packing_strategies/outputs/example \
-  --methods same_repo,bm25,semantic \
+  --methods random,same_repo,bm25,semantic \
   --max-tokens 512 \
   --summary packing_strategies/outputs/example/summary.csv
 ```
+
+Progress bars are enabled by default. The outer bar tracks completed methods,
+ordinary packers report processed documents, and DataSculpt reports its
+preparation, embedding, clustering, allocation, and output stages. Use
+`--no-progress` to disable all bars, including the DataSculpt subprocess.
 
 Next module: `training_server/`.

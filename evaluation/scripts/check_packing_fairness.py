@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import argparse
 import csv
+import sys
+import time
 from pathlib import Path
 
 
@@ -30,8 +32,15 @@ def parse_args() -> argparse.Namespace:
 
 def main() -> None:
     args = parse_args()
+    started = time.monotonic()
+    print(
+        f"[START] stage=check_packing_fairness method={args.method} "
+        f"summary={args.summary}",
+        flush=True,
+    )
     rows = _read_rows(args.summary)
     for path in args.baseline_summary:
+        print(f"[STAGE] load baseline summary={path}", flush=True)
         rows.update(_read_rows(path))
     method_row = rows.get(args.method)
     if method_row is None:
@@ -41,9 +50,12 @@ def main() -> None:
     for baseline in [item.strip() for item in args.baselines.split(",") if item.strip()]:
         baseline_row = rows.get(baseline)
         if baseline_row is None:
+            print(f"[WARN] baseline not found in summaries: {baseline}", flush=True)
             continue
         report_rows.append(_compare(method_row, baseline_row, args.utilization_tolerance))
 
+    if not report_rows:
+        raise ValueError("no requested baseline rows were found")
     _print_markdown(report_rows)
     if args.output:
         args.output.parent.mkdir(parents=True, exist_ok=True)
@@ -51,6 +63,9 @@ def main() -> None:
             writer = csv.DictWriter(handle, fieldnames=list(report_rows[0]))
             writer.writeheader()
             writer.writerows(report_rows)
+        print(f"[DONE] output={args.output}", flush=True)
+    print(f"[DONE] comparisons={len(report_rows)}", flush=True)
+    print(f"[DONE] elapsed_seconds={time.monotonic() - started:.1f}", flush=True)
 
 
 def _read_rows(path: Path) -> dict[str, dict[str, str]]:
@@ -105,5 +120,18 @@ def _print_markdown(rows: list[dict[str, object]]) -> None:
         )
 
 
+def _entrypoint() -> None:
+    try:
+        main()
+    except Exception as exc:
+        print(
+            f"[ERROR] stage=check_packing_fairness "
+            f"error={type(exc).__name__}: {exc}",
+            file=sys.stderr,
+            flush=True,
+        )
+        raise
+
+
 if __name__ == "__main__":
-    main()
+    _entrypoint()

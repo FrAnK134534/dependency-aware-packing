@@ -6,6 +6,8 @@ from collections import Counter, defaultdict
 from dataclasses import dataclass
 from typing import Iterable
 
+from tqdm.auto import tqdm
+
 from dapacking.packing.bm25 import BM25Index
 from dapacking.graph.dependency import (
     DEFAULT_WEIGHTS,
@@ -35,6 +37,8 @@ class PackingConfig:
     tokenizer_trust_remote_code: bool = False
     dependency_edges_path: str | None = None
     allowed_dependency_labels: tuple[str, ...] | None = None
+    show_progress: bool = False
+    progress_position: int = 1
 
 
 class BasePacker(ABC):
@@ -86,7 +90,7 @@ class BasePacker(ABC):
     def _prepare_documents(self, documents: list[Document]) -> tuple[list[Document], dict[str, int]]:
         prepared: list[Document] = []
         truncated_by_docid: dict[str, int] = {}
-        for document in documents:
+        for document in self._progress(documents, "prepare"):
             prepared_document, overflow = truncate_document_for_window(
                 document,
                 self.config.max_tokens,
@@ -94,6 +98,30 @@ class BasePacker(ABC):
             prepared.append(prepared_document)
             truncated_by_docid[prepared_document.docid] = overflow
         return prepared, truncated_by_docid
+
+    def _progress(self, values: Iterable, stage: str, unit: str = "doc"):
+        return tqdm(
+            values,
+            desc=f"{self.config.method}: {stage}",
+            unit=unit,
+            disable=not self.config.show_progress,
+            dynamic_ncols=True,
+            leave=False,
+            position=self.config.progress_position,
+            mininterval=1.0,
+        )
+
+    def _progress_bar(self, total: int, stage: str, unit: str = "doc"):
+        return tqdm(
+            total=total,
+            desc=f"{self.config.method}: {stage}",
+            unit=unit,
+            disable=not self.config.show_progress,
+            dynamic_ncols=True,
+            leave=False,
+            position=self.config.progress_position,
+            mininterval=1.0,
+        )
 
     def _sample_truncated_tokens(
         self,
@@ -112,7 +140,7 @@ class SequentialFillMixin:
         current: list[Document] = []
         current_tokens = 0
 
-        for document in documents:
+        for document in self._progress(documents, "pack"):
             doc_tokens = document_window_tokens(document)
 
             if current and current_tokens + doc_tokens > self.config.max_tokens:
@@ -177,34 +205,36 @@ class BM25Packer(BasePacker):
         token_counts = {document.docid: document_window_tokens(document) for document in documents}
         samples: list[PackedSample] = []
 
-        while remaining:
-            anchor = self._select_anchor(list(remaining.values()), token_counts)
-            del remaining[anchor.docid]
-            current = [anchor]
-            current_tokens = token_counts[anchor.docid]
+        with self._progress_bar(len(documents), "pack") as progress:
+            while remaining:
+                anchor = self._select_anchor(list(remaining.values()), token_counts)
+                del remaining[anchor.docid]
+                current = [anchor]
+                current_tokens = token_counts[anchor.docid]
 
-            candidates = same_repo_candidates(anchor, remaining.values())
-            ranked_candidates = self._rank_candidates(anchor, candidates, index, doc_indices)
-            for candidate, score in ranked_candidates:
-                if score <= 0:
-                    break
-                if candidate.docid not in remaining:
-                    continue
-                candidate_tokens = token_counts[candidate.docid]
-                if current_tokens + candidate_tokens > self.config.max_tokens:
-                    continue
+                candidates = same_repo_candidates(anchor, remaining.values())
+                ranked_candidates = self._rank_candidates(anchor, candidates, index, doc_indices)
+                for candidate, score in ranked_candidates:
+                    if score <= 0:
+                        break
+                    if candidate.docid not in remaining:
+                        continue
+                    candidate_tokens = token_counts[candidate.docid]
+                    if current_tokens + candidate_tokens > self.config.max_tokens:
+                        continue
 
-                current.append(candidate)
-                current_tokens += candidate_tokens
-                del remaining[candidate.docid]
+                    current.append(candidate)
+                    current_tokens += candidate_tokens
+                    del remaining[candidate.docid]
 
-            samples.append(
-                self._make_sample(
-                    len(samples),
-                    current,
-                    self._sample_truncated_tokens(current, truncated_by_docid),
+                samples.append(
+                    self._make_sample(
+                        len(samples),
+                        current,
+                        self._sample_truncated_tokens(current, truncated_by_docid),
+                    )
                 )
-            )
+                progress.update(len(current))
 
         return samples
 
@@ -238,34 +268,36 @@ class SemanticPacker(BasePacker):
         token_counts = {document.docid: document_window_tokens(document) for document in documents}
         samples: list[PackedSample] = []
 
-        while remaining:
-            anchor = self._select_anchor(list(remaining.values()), token_counts)
-            del remaining[anchor.docid]
-            current = [anchor]
-            current_tokens = token_counts[anchor.docid]
+        with self._progress_bar(len(documents), "pack") as progress:
+            while remaining:
+                anchor = self._select_anchor(list(remaining.values()), token_counts)
+                del remaining[anchor.docid]
+                current = [anchor]
+                current_tokens = token_counts[anchor.docid]
 
-            candidates = same_repo_candidates(anchor, remaining.values())
-            ranked_candidates = self._rank_candidates(anchor, candidates, index, doc_indices)
-            for candidate, score in ranked_candidates:
-                if score < self.config.min_similarity_score:
-                    break
-                if candidate.docid not in remaining:
-                    continue
-                candidate_tokens = token_counts[candidate.docid]
-                if current_tokens + candidate_tokens > self.config.max_tokens:
-                    continue
+                candidates = same_repo_candidates(anchor, remaining.values())
+                ranked_candidates = self._rank_candidates(anchor, candidates, index, doc_indices)
+                for candidate, score in ranked_candidates:
+                    if score < self.config.min_similarity_score:
+                        break
+                    if candidate.docid not in remaining:
+                        continue
+                    candidate_tokens = token_counts[candidate.docid]
+                    if current_tokens + candidate_tokens > self.config.max_tokens:
+                        continue
 
-                current.append(candidate)
-                current_tokens += candidate_tokens
-                del remaining[candidate.docid]
+                    current.append(candidate)
+                    current_tokens += candidate_tokens
+                    del remaining[candidate.docid]
 
-            samples.append(
-                self._make_sample(
-                    len(samples),
-                    current,
-                    self._sample_truncated_tokens(current, truncated_by_docid),
+                samples.append(
+                    self._make_sample(
+                        len(samples),
+                        current,
+                        self._sample_truncated_tokens(current, truncated_by_docid),
+                    )
                 )
-            )
+                progress.update(len(current))
 
         return samples
 
@@ -315,41 +347,47 @@ class DependencyAwarePacker(BasePacker):
         )
         samples: list[PackedSample] = []
 
-        while remaining:
-            anchor_scores = strong_dependency_scores if self.strong_first else dependency_scores
-            anchor = self._select_anchor(list(remaining.values()), token_counts, anchor_scores)
-            del remaining[anchor.docid]
-            current = [anchor]
-            current_tokens = token_counts[anchor.docid]
-            current_group = document_group(anchor)
+        with self._progress_bar(len(documents), "pack") as progress:
+            while remaining:
+                anchor_scores = strong_dependency_scores if self.strong_first else dependency_scores
+                anchor = self._select_anchor(list(remaining.values()), token_counts, anchor_scores)
+                del remaining[anchor.docid]
+                current = [anchor]
+                current_tokens = token_counts[anchor.docid]
+                current_group = document_group(anchor)
 
-            phase_scores = [strong_dependency_scores, dependency_scores] if self.strong_first else [dependency_scores]
-            for scores in phase_scores:
-                current, current_tokens = self._fill_by_dependency(
-                    current,
-                    current_tokens,
-                    remaining,
-                    current_group,
-                    token_counts,
-                    scores,
+                phase_scores = (
+                    [strong_dependency_scores, dependency_scores]
+                    if self.strong_first
+                    else [dependency_scores]
                 )
+                for scores in phase_scores:
+                    current, current_tokens = self._fill_by_dependency(
+                        current,
+                        current_tokens,
+                        remaining,
+                        current_group,
+                        token_counts,
+                        scores,
+                    )
 
-            if self.token_fit_fill:
-                current, current_tokens = self._fill_by_token_fit(
-                    current,
-                    current_tokens,
-                    remaining,
-                    token_counts,
-                    dependency_scores,
-                )
+                if self.token_fit_fill:
+                    current, current_tokens = self._fill_by_token_fit(
+                        current,
+                        current_tokens,
+                        remaining,
+                        token_counts,
+                        dependency_scores,
+                    )
 
-            samples.append(
-                self._make_sample(
-                    len(samples),
-                    current,
-                    self._sample_truncated_tokens(current, truncated_by_docid),
+                samples.append(
+                    self._make_sample(
+                        len(samples),
+                        current,
+                        self._sample_truncated_tokens(current, truncated_by_docid),
+                    )
                 )
-            )
+                progress.update(len(current))
 
         return samples
 
@@ -367,6 +405,8 @@ class DependencyAwarePacker(BasePacker):
                 documents,
                 weights=self.config.dependency_weights or DEFAULT_WEIGHTS,
                 min_score=self.config.min_dependency_score,
+                show_progress=self.config.show_progress,
+                progress_desc=f"{self.config.method}: hard dependency groups",
             )
 
         docids = {document.docid for document in documents}
@@ -703,45 +743,47 @@ class DependencyAwareHardGateSoftFillPacker(DependencyAwarePacker):
         )
         samples: list[PackedSample] = []
 
-        while remaining:
-            anchor_scores = hard_scores if any(hard_scores.values()) else combined_scores
-            anchor = self._select_anchor(list(remaining.values()), token_counts, anchor_scores)
-            del remaining[anchor.docid]
-            current = [anchor]
-            current_tokens = token_counts[anchor.docid]
-            current_group = document_group(anchor)
+        with self._progress_bar(len(documents), "pack") as progress:
+            while remaining:
+                anchor_scores = hard_scores if any(hard_scores.values()) else combined_scores
+                anchor = self._select_anchor(list(remaining.values()), token_counts, anchor_scores)
+                del remaining[anchor.docid]
+                current = [anchor]
+                current_tokens = token_counts[anchor.docid]
+                current_group = document_group(anchor)
 
-            current, current_tokens = self._fill_by_dependency(
-                current,
-                current_tokens,
-                remaining,
-                current_group,
-                token_counts,
-                hard_scores,
-            )
-            current, current_tokens = self._fill_by_dependency(
-                current,
-                current_tokens,
-                remaining,
-                current_group,
-                token_counts,
-                soft_scores,
-            )
-            current, current_tokens = self._fill_by_token_fit(
-                current,
-                current_tokens,
-                remaining,
-                token_counts,
-                combined_scores,
-            )
-
-            samples.append(
-                self._make_sample(
-                    len(samples),
+                current, current_tokens = self._fill_by_dependency(
                     current,
-                    self._sample_truncated_tokens(current, truncated_by_docid),
+                    current_tokens,
+                    remaining,
+                    current_group,
+                    token_counts,
+                    hard_scores,
                 )
-            )
+                current, current_tokens = self._fill_by_dependency(
+                    current,
+                    current_tokens,
+                    remaining,
+                    current_group,
+                    token_counts,
+                    soft_scores,
+                )
+                current, current_tokens = self._fill_by_token_fit(
+                    current,
+                    current_tokens,
+                    remaining,
+                    token_counts,
+                    combined_scores,
+                )
+
+                samples.append(
+                    self._make_sample(
+                        len(samples),
+                        current,
+                        self._sample_truncated_tokens(current, truncated_by_docid),
+                    )
+                )
+                progress.update(len(current))
 
         return samples
 
@@ -891,45 +933,47 @@ class DependencyAwareHardGateSemanticFillPacker(DependencyAwarePacker):
         doc_indices = {document.docid: index for index, document in enumerate(documents)}
         samples: list[PackedSample] = []
 
-        while remaining:
-            anchor = self._select_anchor(list(remaining.values()), token_counts, hard_scores)
-            del remaining[anchor.docid]
-            current = [anchor]
-            current_tokens = token_counts[anchor.docid]
-            current_group = document_group(anchor)
+        with self._progress_bar(len(documents), "pack") as progress:
+            while remaining:
+                anchor = self._select_anchor(list(remaining.values()), token_counts, hard_scores)
+                del remaining[anchor.docid]
+                current = [anchor]
+                current_tokens = token_counts[anchor.docid]
+                current_group = document_group(anchor)
 
-            current, current_tokens = self._fill_by_dependency(
-                current,
-                current_tokens,
-                remaining,
-                current_group,
-                token_counts,
-                hard_scores,
-            )
-            current, current_tokens = self._fill_by_semantic(
-                current,
-                current_tokens,
-                remaining,
-                current_group,
-                token_counts,
-                semantic_index,
-                doc_indices,
-            )
-            current, current_tokens = self._fill_by_token_fit(
-                current,
-                current_tokens,
-                remaining,
-                token_counts,
-                hard_scores,
-            )
-
-            samples.append(
-                self._make_sample(
-                    len(samples),
+                current, current_tokens = self._fill_by_dependency(
                     current,
-                    self._sample_truncated_tokens(current, truncated_by_docid),
+                    current_tokens,
+                    remaining,
+                    current_group,
+                    token_counts,
+                    hard_scores,
                 )
-            )
+                current, current_tokens = self._fill_by_semantic(
+                    current,
+                    current_tokens,
+                    remaining,
+                    current_group,
+                    token_counts,
+                    semantic_index,
+                    doc_indices,
+                )
+                current, current_tokens = self._fill_by_token_fit(
+                    current,
+                    current_tokens,
+                    remaining,
+                    token_counts,
+                    hard_scores,
+                )
+
+                samples.append(
+                    self._make_sample(
+                        len(samples),
+                        current,
+                        self._sample_truncated_tokens(current, truncated_by_docid),
+                    )
+                )
+                progress.update(len(current))
 
         return samples
 

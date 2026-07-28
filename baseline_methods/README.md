@@ -1,7 +1,7 @@
 # Baseline 方法
 
-本模块保存 DataSculpt 源码和本项目使用的单节点执行入口。项目中只保留一个
-DataSculpt 方法名：
+本模块保存 DataSculpt 官方源码快照和本项目的受控单节点严格 baseline。项目中
+只保留一个正式方法名：
 
 ```text
 datasculpt_original
@@ -9,19 +9,24 @@ datasculpt_original
 
 ## 当前实现
 
-DataSculpt 已改造成普通单节点服务器可以运行的窗口构建流程：
+默认实现以论文 arXiv:2409.00997v2 的 Algorithms 1、2 为准：
 
 ```text
 Document JSONL
+  -> 使用训练 tokenizer 完整分段
   -> BAAI/bge-m3 dense embedding
-  -> single-node semantic clustering
-  -> semantic-driven largest-fit allocation
+  -> Equations (6)(7) semantic-density 初始化
+  -> FAISS HNSW + ISODATA variant
+  -> paper additive semantic-driven largest-fit
   -> datasculpt_original_<max_tokens>.jsonl
 ```
 
-本地化端口保留 DataSculpt 的 coarse-to-fine 核心结构：先按语义聚类，再在
-每个 cluster 中综合语义一致性和剩余容量分配文档。改造只替换了原始发布代码
-中的云端 Serverless 调度、硬编码路径和超大集群 worker 设置。
+它不再使用此前的 fixed-K 近似聚类。初始 cluster 数由论文 Equations (6)(7)
+得到，随后执行阈值分裂、质心更新和 cluster 合并；窗口分配显式实现论文中的
+语义相似度、剩余容量和截断惩罚三项。
+
+严格对应关系、官方 commit、公开材料无法恢复的参数以及论文与发布代码之间的
+差异见 [DATASCULPT_FIDELITY.md](DATASCULPT_FIDELITY.md)。
 
 DataSculpt **不读取 dependency edges**。可选 edge 文件只用于窗口生成后的
 coverage 统计，不参与 embedding、聚类或文档选择。
@@ -38,13 +43,18 @@ python -m pip install -e ".[dev,tokenizer,datasculpt]"
 进程可见的 CUDA 设备。embedding 会缓存到输出目录的
 `datasculpt_work/embeddings/`，命令中断后重新执行可以复用。
 
+正式默认参数与官方 README 示例一致：`delta=0.5`、`epsilon=0.5`、`T=5`。
+论文未公布的 `alpha/beta/lambda` 固定为等权 `1.0/1.0/1.0`，每次运行都会写入
+报告，不能描述为作者公开的取值。
+
 ## 直接生成训练窗口
 
 训练集：
 
 ```bash
 TOKENIZER=Qwen/Qwen2.5-Coder-7B \
-DATASCULPT_DEVICES=auto \
+CUDA_VISIBLE_DEVICES=0,1,2,3,4,5,6,7 \
+DATASCULPT_DEVICES=cuda:0,cuda:1,cuda:2,cuda:3,cuda:4,cuda:5,cuda:6,cuda:7 \
 bash baseline_methods/scripts/run_datasculpt_original.sh \
   dataset_preparation/datasets/repo_main/splits/train_docs.jsonl \
   packing_strategies/outputs/repo_main/train_8192_datasculpt_original \
@@ -84,12 +94,14 @@ DataSculpt/                              保存的 DataSculpt 发布源码与论
 ```
 
 `test_hashing` embedding 后端只用于无 GPU 单元测试。正式结果必须保留默认
-`bge_m3`，并检查 packed record 中：
+`bge_m3`、`faiss_hnsw` 和 `paper_additive`，并检查 packed record 中：
 
 ```json
-"datasculpt_embedding_backend": "bge_m3"
+"datasculpt_embedding_backend": "bge_m3",
+"datasculpt_search_backend": "faiss_hnsw",
+"datasculpt_allocation_objective": "paper_additive"
 ```
 
-单节点端口忠实保留发布方法的两阶段结构，但修复了发布源码中无法独立运行的
-云端调度和路径假设；它不是对原云集群执行环境的逐字节复现。正式论文中应将
-其描述为 bundled DataSculpt 的 reproducible single-node port。
+正式论文中应将其描述为 “paper-faithful DataSculpt Algorithms 1 and 2 under
+the same tokenizer, context length, and token budget”。这不是对作者 112×H800
+训练结果或云集群执行环境的逐字节复现。

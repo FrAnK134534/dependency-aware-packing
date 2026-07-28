@@ -45,20 +45,26 @@ relation_configs:
 
 external_baselines:
   datasculpt_original:
+    paper: arXiv:2409.00997v2
     repo_url: https://github.com/8023looker/DataSculpt.git
+    reference_commit: 99fbf7f428f08b53e7d043ba3652e8e601a4cfa0
     local_root: baseline_methods/DataSculpt
     runner: baseline_methods/scripts/run_datasculpt_original.sh
+    fidelity: paper_algorithms_1_and_2
     role: external_packing_baseline
     notes: >
-      The single-node port reads split documents directly, uses BAAI/bge-m3 for
-      semantic clustering, and writes training-ready packed JSONL without edges.
+      The controlled single-node implementation follows paper Algorithms 1 and
+      2 with BAAI/bge-m3 and FAISS HNSW, and writes training-ready packed JSONL
+      without edges. Unpublished weights use recorded equal defaults.
 
 comparison_sets:
   local_smoke:
+    - random
     - same_repo
     - bm25
     - semantic
   formal_packing:
+    - random
     - same_repo
     - bm25
     - semantic
@@ -73,14 +79,14 @@ comparison_sets:
 
 main_setting:
   model_size: 7B
-  context_length: 8192
+  context_lengths:
+    - 8192
+    - 16384
   training_method: lora_or_qlora
   token_budget: 100M
   hardware: single_node_8gpu_nvlink
 
 extensions:
-  - model_size: 7B
-    context_length: 16384
   - model_size: 13B
     context_length: 8192
 
@@ -116,9 +122,12 @@ primary_metrics:
     - long_context_validation_loss
     - context_gain
   evaluation:
-    - repobench_recall_at_k
-    - repobench_mrr_at_k
+    - common_test_loss
+    - common_test_perplexity
     - cross_file_exact_match
     - cross_file_edit_similarity
-    - passkey_accuracy
-    - needle_accuracy
+    - cross_file_identifier_f1
+    - dependency_retrieval_exact_match
+    - dependency_retrieval_substring_match
+    - dependency_retrieval_token_f1
+    - code_needle_accuracy_by_depth

@@ -10,6 +10,11 @@ The current method focuses on repository data. Technical-document and web data
 remain useful extensions, but the active server workflow is the repository main
 experiment.
 
+The active length study uses 8K and 16K windows. Packing methods are compared
+within each fixed context length under the same active-token budget. The 8K and
+16K outputs are separate experiment blocks rather than records pooled into one
+score.
+
 ## Core Representation
 
 The pipeline converts raw repositories into `Document` records:
@@ -126,6 +131,7 @@ show whether the stricter selection improves model behavior.
 The current active matrix should stay small:
 
 ```text
+random
 same_repo
 bm25
 semantic
@@ -133,9 +139,11 @@ datasculpt_original
 dependency_aware_hard_gate_soft_fill
 ```
 
-`datasculpt_original` 使用 `baseline_methods/DataSculpt/` 中保存的方法设计和
-本项目的单节点执行端口。它直接从 split documents 执行 BGE-M3 embedding、
-语义聚类和 semantic-driven largest-fit 窗口分配，不使用 dependency edges。
+`datasculpt_original` 使用固定官方源码快照，并严格实现论文 Algorithms 1、2：
+训练 tokenizer 分段、BGE-M3、Equations (6)(7) 密度初始化、FAISS-HNSW
+ISODATA variant 和 additive semantic-driven largest-fit。它不使用 dependency
+edges。论文未公布的 `alpha/beta/lambda` 使用等权受控值并写入 run report；
+这一点必须作为复现边界披露。
 
 Recommended ablations:
 
@@ -203,6 +211,8 @@ dependency-sensitive context gain
 same-group non-edge control
 random cross-group control
 RepoBench or cross-file completion if available
+dependency-source retrieval
+code needle retrieval by insertion depth
 ```
 
 Context gain measures whether adding dependency source context reduces the
@@ -236,8 +246,15 @@ Older one-click wrappers, mixed/web dataset wrappers, cap-sensitivity scripts,
 and previous server runbooks are archived. They are not part of the current
 minimal execution path.
 
-The current local `repo_main` contains 191 repository groups and 8,595
-documents, with an effective cap of 50 documents per repository. A server build
-using cap 500 is a different dataset version and must be frozen separately.
-The current dataset card also records all license metadata as `unknown`, so
-license/provenance completion remains a data-freeze requirement.
+The formal `repo_main` server build starts from the 232-repository base list and
+all 585 repositories in the extension list. The downloader merges and
+deduplicates both lists, then Document filtering keeps at most 1000 eligible
+documents per repository. Repository revisions, both source-list hashes,
+generated Document JSONL hash, split hash, and exact Qwen token count must be
+frozen before comparing packing methods.
+
+Repository size is treated as an analysis stratum, not a method-specific
+selection criterion. The main result uses the full frozen all-repository
+Document dataset, and repository-size strata are reported separately to test
+whether dependency-aware packing benefits more from richer cross-file
+structure.

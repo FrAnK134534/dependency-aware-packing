@@ -326,3 +326,20 @@ code: EM / EditSim / pass rate
 
 LongBench-style tasks should be supporting evidence. The main argument should
 come from repository-level tasks and dependency-sensitive validation.
+
+### 2.8 Implemented Code-Domain Task Suite
+
+The active 8K/16K evaluation builds one frozen JSONL per context length from
+held-out test repositories:
+
+```text
+cross_file_completion -> Exact Match, Edit Similarity, Identifier F1
+dependency_retrieval  -> Exact Match, Substring Match, Token F1
+code_needle           -> Exact Match, Substring Match, Token F1 by insertion depth
+```
+
+`evaluation/scripts/build_code_tasks.py` creates the task records and
+`evaluation/scripts/score_code_tasks.py` evaluates the base model and multiple
+adapters with the same prompts and greedy decoding. The suite deliberately does
+not execute generated code. Execution-based HumanEval or EvalPlus Pass@1 is an
+optional external result and must run in a separately controlled sandbox.

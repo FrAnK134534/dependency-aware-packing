@@ -133,10 +133,11 @@ The experiment includes same-repo, BM25, semantic, DataSculpt,
 matched-utilization checks, same-group non-edge controls, and random cross-group
 controls. Dependency metrics are construction diagnostics, not final proof.
 
-The `datasculpt_original` method uses the bundled single-node DataSculpt port.
-Formal runs use BAAI/bge-m3, semantic clustering, and semantic-driven
-largest-fit allocation; packed records preserve the implementation source and
-embedding backend for reproducibility.
+The `datasculpt_original` method uses the fixed official DataSculpt snapshot
+and a controlled implementation of paper Algorithms 1 and 2. Formal runs use
+the training tokenizer, BAAI/bge-m3, semantic-density initialization,
+FAISS-HNSW ISODATA clustering, and additive semantic-driven largest-fit;
+packed records preserve algorithm parameters and provenance.
 
 ## 4. Difference From Semantic Packing
 

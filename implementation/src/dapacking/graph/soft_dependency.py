@@ -2,10 +2,12 @@ from __future__ import annotations
 
 import re
 from collections import Counter, defaultdict
-from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures import ProcessPoolExecutor, as_completed
 from dataclasses import dataclass
 from pathlib import PurePosixPath
 from urllib.parse import urlparse
+
+from tqdm.auto import tqdm
 
 from dapacking.packing.bm25 import BM25Index
 from dapacking.data.documents import Document
@@ -65,21 +67,70 @@ def build_soft_dependency_edges(
     documents: list[Document],
     config: SoftDependencyConfig | None = None,
     workers: int = 1,
+    show_progress: bool = False,
+    progress_desc: str = "soft dependency groups",
 ) -> list[DependencyEdge]:
+    if workers < 1:
+        raise ValueError(f"workers must be at least 1, got {workers}")
+
     config = config or SoftDependencyConfig()
     edges: list[DependencyEdge] = []
     group_documents_list = list(_group_documents(documents, config).values())
     if workers > 1 and len(group_documents_list) > 1:
         jobs = [(group_documents, config) for group_documents in group_documents_list]
-        with ProcessPoolExecutor(max_workers=workers) as executor:
-            for group_edges in executor.map(_group_soft_edges_job, jobs):
-                edges.extend(group_edges)
+        with ProcessPoolExecutor(max_workers=min(workers, len(jobs))) as executor:
+            futures = {
+                executor.submit(_group_soft_edges_job, job): (
+                    index,
+                    _group_job_label(job[0]),
+                    len(job[0]),
+                )
+                for index, job in enumerate(jobs)
+            }
+            ordered_results: list[list[DependencyEdge] | None] = [None] * len(jobs)
+            with tqdm(
+                total=len(jobs),
+                desc=progress_desc,
+                unit="group",
+                disable=not show_progress,
+                dynamic_ncols=True,
+                mininterval=1.0,
+            ) as progress:
+                for future in as_completed(futures):
+                    index, group_label, document_count = futures[future]
+                    try:
+                        ordered_results[index] = future.result()
+                    except Exception as exc:
+                        for pending in futures:
+                            pending.cancel()
+                        raise RuntimeError(
+                            "soft dependency construction failed for "
+                            f"group={group_label!r} documents={document_count}"
+                        ) from exc
+                    progress.update()
+            for group_edges in ordered_results:
+                if group_edges:
+                    edges.extend(group_edges)
         return edges
 
-    for group_documents in group_documents_list:
+    for group_documents in tqdm(
+        group_documents_list,
+        desc=progress_desc,
+        unit="group",
+        disable=not show_progress,
+        dynamic_ncols=True,
+        mininterval=1.0,
+    ):
         if len(group_documents) < 2:
             continue
-        edges.extend(_group_soft_edges(group_documents, config))
+        group_label = _group_job_label(group_documents)
+        try:
+            edges.extend(_group_soft_edges(group_documents, config))
+        except Exception as exc:
+            raise RuntimeError(
+                "soft dependency construction failed for "
+                f"group={group_label!r} documents={len(group_documents)}"
+            ) from exc
     return edges
 
 
@@ -313,6 +364,12 @@ def _document_group_key(document: Document) -> str:
         if value:
             return value
     return "__unknown__"
+
+
+def _group_job_label(documents: list[Document]) -> str:
+    if not documents:
+        return "__empty__"
+    return _document_group_key(documents[0])
 
 
 def _token_postings(term_freqs: list[Counter[str]]) -> dict[str, list[int]]:

@@ -56,4 +56,9 @@ python dependency_graph/scripts/merge_dependency_edges.py \
   --output dependency_graph/generated_graphs/example/edges.jsonl
 ```
 
+Hard and soft builders show one progress unit per completed repository or
+collection group. With multiple workers, the bar advances as workers finish
+while edge output remains deterministic. Add `--no-progress` when clean batch
+logs are preferred.
+
 Next module: `packing_strategies/`.

@@ -15,6 +15,7 @@ dependency_graph/generated_graphs/**
 packing_strategies/outputs/**
 training_server/outputs/**
 evaluation/outputs/**
+/outputs/
 archive/generated_artifacts/**
 
 # Keep directory placeholders

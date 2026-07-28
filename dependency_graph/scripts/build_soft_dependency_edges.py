@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import sys
+import time
 from pathlib import Path
 
 import yaml
@@ -29,19 +30,59 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--workers", type=int, default=16, help="Parallel worker processes by group.")
+    parser.add_argument("--no-progress", action="store_true", help="Disable the group progress bar.")
     return parser.parse_args()
 
 
 def main() -> None:
     args = parse_args()
-    documents = read_documents(args.documents)
-    config = SoftDependencyConfig.from_mapping(_read_yaml(args.config))
-    edges = build_soft_dependency_edges(documents, config, workers=args.workers)
-    write_dependency_edges(args.output, edges)
-    print(f"documents={len(documents)}")
-    print(f"soft_edges={len(edges)}")
-    print(f"workers={args.workers}")
-    print(f"output={args.output}")
+    started = time.monotonic()
+    try:
+        if not args.documents.is_file():
+            raise FileNotFoundError(f"input documents file does not exist: {args.documents}")
+        if not args.config.is_file():
+            raise FileNotFoundError(f"soft dependency config does not exist: {args.config}")
+        print(
+            f"[START] stage=soft_dependency input={args.documents} "
+            f"workers={args.workers} config={args.config}",
+            flush=True,
+        )
+        print("[STAGE] load Document JSONL and soft-rule config", flush=True)
+        documents = read_documents(
+            args.documents,
+            show_progress=not args.no_progress,
+            progress_desc="soft dependency: read documents",
+        )
+        config = SoftDependencyConfig.from_mapping(_read_yaml(args.config))
+        print(f"[STAGE] build soft edges documents={len(documents)}", flush=True)
+        edges = build_soft_dependency_edges(
+            documents,
+            config,
+            workers=args.workers,
+            show_progress=not args.no_progress,
+        )
+        print(f"[STAGE] write soft edges count={len(edges)}", flush=True)
+        write_dependency_edges(
+            args.output,
+            edges,
+            show_progress=not args.no_progress,
+            progress_desc="write soft dependency edges",
+        )
+    except Exception as exc:
+        print(
+            f"[ERROR] stage=soft_dependency input={args.documents} output={args.output} "
+            f"workers={args.workers} config={args.config} "
+            f"error={type(exc).__name__}: {exc}",
+            file=sys.stderr,
+            flush=True,
+        )
+        raise
+
+    print(f"[DONE] documents={len(documents)}")
+    print(f"[DONE] soft_edges={len(edges)}")
+    print(f"[DONE] workers={args.workers}")
+    print(f"[DONE] elapsed_seconds={time.monotonic() - started:.1f}")
+    print(f"[DONE] output={args.output}")
 
 
 def _read_yaml(path: Path) -> dict[str, object]:

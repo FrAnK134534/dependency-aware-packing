@@ -57,6 +57,22 @@ def test_semantic_packer_groups_related_docs() -> None:
     assert any({"repo:a.md", "repo:b.md"}.issubset(group) for group in grouped_docids)
 
 
+def test_packer_reports_document_progress(capsys) -> None:
+    docs = [
+        Document("repo:a.md", "alpha beta", {"repo": "repo", "path": "a.md"}),
+        Document("repo:b.md", "beta gamma", {"repo": "repo", "path": "b.md"}),
+    ]
+    packer = build_packer(
+        PackingConfig(method="semantic", max_tokens=128, show_progress=True)
+    )
+
+    packer.pack(docs)
+
+    captured = capsys.readouterr()
+    assert "semantic: prepare" in captured.err
+    assert "semantic: pack" in captured.err
+
+
 def test_dependency_aware_hard_then_token_fit_adds_same_repo_fillers() -> None:
     docs = [
         Document("repo:src/utils.py", "def normalize(x): return x", {"repo": "repo", "path": "src/utils.py"}),

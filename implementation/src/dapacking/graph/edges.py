@@ -1,10 +1,12 @@
 from __future__ import annotations
 
 from collections import defaultdict
-from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures import ProcessPoolExecutor, as_completed
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import Any
+
+from tqdm.auto import tqdm
 
 from dapacking.graph.dependency import (
     CODE_SUFFIXES,
@@ -57,7 +59,12 @@ def build_dependency_edges(
     min_score: float = 0.11,
     include_same_repo_only: bool = False,
     workers: int = 1,
+    show_progress: bool = False,
+    progress_desc: str = "hard dependency groups",
 ) -> list[DependencyEdge]:
+    if workers < 1:
+        raise ValueError(f"workers must be at least 1, got {workers}")
+
     weights = weights or DEFAULT_WEIGHTS
     edges: list[DependencyEdge] = []
     by_group: dict[str, list[Document]] = defaultdict(list)
@@ -70,15 +77,64 @@ def build_dependency_edges(
             (group_documents, weights, min_score, include_same_repo_only)
             for group_documents in group_documents_list
         ]
-        with ProcessPoolExecutor(max_workers=workers) as executor:
-            for group_edges in executor.map(_group_dependency_edges_job, jobs):
-                edges.extend(group_edges)
+        with ProcessPoolExecutor(max_workers=min(workers, len(jobs))) as executor:
+            futures = {
+                executor.submit(_group_dependency_edges_job, job): (
+                    index,
+                    _group_job_label(job[0]),
+                    len(job[0]),
+                )
+                for index, job in enumerate(jobs)
+            }
+            ordered_results: list[list[DependencyEdge] | None] = [None] * len(jobs)
+            with tqdm(
+                total=len(jobs),
+                desc=progress_desc,
+                unit="group",
+                disable=not show_progress,
+                dynamic_ncols=True,
+                mininterval=1.0,
+            ) as progress:
+                for future in as_completed(futures):
+                    index, group_label, document_count = futures[future]
+                    try:
+                        ordered_results[index] = future.result()
+                    except Exception as exc:
+                        for pending in futures:
+                            pending.cancel()
+                        raise RuntimeError(
+                            "hard dependency construction failed for "
+                            f"group={group_label!r} documents={document_count}"
+                        ) from exc
+                    progress.update()
+            for group_edges in ordered_results:
+                if group_edges:
+                    edges.extend(group_edges)
         return edges
 
-    for group_documents in group_documents_list:
-        edges.extend(
-            _group_dependency_edges(group_documents, weights, min_score, include_same_repo_only)
-        )
+    for group_documents in tqdm(
+        group_documents_list,
+        desc=progress_desc,
+        unit="group",
+        disable=not show_progress,
+        dynamic_ncols=True,
+        mininterval=1.0,
+    ):
+        group_label = _group_job_label(group_documents)
+        try:
+            edges.extend(
+                _group_dependency_edges(
+                    group_documents,
+                    weights,
+                    min_score,
+                    include_same_repo_only,
+                )
+            )
+        except Exception as exc:
+            raise RuntimeError(
+                "hard dependency construction failed for "
+                f"group={group_label!r} documents={len(group_documents)}"
+            ) from exc
 
     return edges
 
@@ -279,6 +335,12 @@ def _document_group_key(document: Document) -> str:
     return "__unknown__"
 
 
+def _group_job_label(documents: list[Document]) -> str:
+    if not documents:
+        return "__empty__"
+    return _document_group_key(documents[0])
+
+
 def _import_hints(document: Document) -> set[str]:
     path = PurePosixPath(document.path)
     stem = path.stem
@@ -292,9 +354,18 @@ def _contains_any_hint(text: str, hints: set[str]) -> bool:
     return any(hint in text for hint in hints)
 
 
-def read_dependency_edges(path: str | Path) -> list[DependencyEdge]:
+def read_dependency_edges(
+    path: str | Path,
+    *,
+    show_progress: bool = False,
+    progress_desc: str = "read dependency edges",
+) -> list[DependencyEdge]:
     edges: list[DependencyEdge] = []
-    for record in read_jsonl(path):
+    for record in read_jsonl(
+        path,
+        show_progress=show_progress,
+        progress_desc=progress_desc,
+    ):
         edges.append(
             DependencyEdge(
                 source_docid=str(record["source_docid"]),
@@ -307,5 +378,18 @@ def read_dependency_edges(path: str | Path) -> list[DependencyEdge]:
     return edges
 
 
-def write_dependency_edges(path: str | Path, edges: list[DependencyEdge]) -> None:
-    write_jsonl(path, (edge.to_json() for edge in edges))
+def write_dependency_edges(
+    path: str | Path,
+    edges: list[DependencyEdge],
+    show_progress: bool = False,
+    progress_desc: str = "write dependency edges",
+) -> None:
+    edge_iterator = tqdm(
+        edges,
+        desc=progress_desc,
+        unit="edge",
+        disable=not show_progress,
+        dynamic_ncols=True,
+        mininterval=1.0,
+    )
+    write_jsonl(path, (edge.to_json() for edge in edge_iterator))

@@ -1,0 +1,233 @@
+name	url	measurement	commit_or_ref	tracked_files	eligible_documents	source	test	docs	config	readme	example	script
+odoo	https://github.com/odoo/odoo.git	github_recursive_tree_2026-07-28	default_branch	47994	pending_server_download							
+tensorflow	https://github.com/tensorflow/tensorflow.git	github_recursive_tree_2026-07-28	default_branch	36425	pending_server_download							
+home-assistant	https://github.com/home-assistant/core.git	github_recursive_tree_2026-07-28	default_branch	26901	pending_server_download							
+pytorch	https://github.com/pytorch/pytorch.git	github_recursive_tree_2026-07-28	default_branch	21644	pending_server_download							
+apache-beam	https://github.com/apache/beam.git	github_recursive_tree_2026-07-28	default_branch	15426	pending_server_download							
+duckdb	https://github.com/duckdb/duckdb.git	local_checkout_2026-07-28	985b2f2515adf44ea65dd4239c7bfb30981b94dc	15420	11253	4893	5779	225	210	31	17	98
+mkdocs-material	https://github.com/squidfunk/mkdocs-material.git	local_checkout_2026-07-28	901e6335cc80b0f12e46a1e34bd85e983dd78a6e	15300	515	329	12	137	34	3	0	0
+dagster	https://github.com/dagster-io/dagster.git	github_recursive_tree_2026-07-28	default_branch	14297	pending_server_download							
+airflow	https://github.com/apache/airflow.git	github_recursive_tree_2026-07-28	default_branch	13622	pending_server_download							
+ray	https://github.com/ray-project/ray.git	github_recursive_tree_2026-07-28	default_branch	10178	pending_server_download							
+llama-index	https://github.com/run-llama/llama_index.git	github_recursive_tree_2026-07-28	default_branch	10018	pending_server_download							
+streamlit	https://github.com/streamlit/streamlit.git	local_checkout_2026-07-28	df8182188522844f504ce1c9b7f2bbc7cc8f420f	9539	2370	1145	932	131	112	12	0	38
+mlflow	https://github.com/mlflow/mlflow.git	github_recursive_tree_2026-07-28	default_branch	9208	pending_server_download							
+django	https://github.com/django/django.git	local_checkout_2026-07-28	b34b834378adc590a771cccd44b9fb0b953cdca2	7072	3585	830	2005	709	24	7	0	10
+transformers	https://github.com/huggingface/transformers.git	local_checkout_2026-07-28	8ca0fbec02b2f58317c65bcfd229f13f70c4b50f	6277	5715	2940	1156	1373	83	49	107	7
+vllm	https://github.com/vllm-project/vllm.git	github_recursive_tree_2026-07-28	default_branch	6163	pending_server_download							
+ansible	https://github.com/ansible/ansible.git	github_recursive_tree_2026-07-28	default_branch	5813	pending_server_download							
+cpython	https://github.com/python/cpython.git	local_checkout_2026-07-28	d948eaa366029bc358dbe9cf32d545c3ad30c502	5573	4914	1998	1845	869	90	73	0	39
+salt	https://github.com/saltstack/salt.git	github_recursive_tree_2026-07-28	default_branch	5341	pending_server_download							
+prefect	https://github.com/PrefectHQ/prefect.git	github_recursive_tree_2026-07-28	default_branch	5319	pending_server_download							
+nova	https://github.com/openstack/nova.git	github_recursive_tree_2026-07-28	default_branch	4792	pending_server_download							
+matplotlib	https://github.com/matplotlib/matplotlib.git	local_checkout_2026-07-28	632d350117eb9a73d621d4cdda4ec2bae9caf9ad	4547	2294	484	683	517	49	12	546	3
+cinder	https://github.com/openstack/cinder.git	github_recursive_tree_2026-07-28	default_branch	3749	pending_server_download							
+polars	https://github.com/pola-rs/polars.git	local_checkout_2026-07-28	b0081d4300b9de1996bd2be49d837259f5022820	3389	3292	2076	669	385	84	40	38	0
+neutron	https://github.com/openstack/neutron.git	github_recursive_tree_2026-07-28	default_branch	3377	pending_server_download							
+gradio	https://github.com/gradio-app/gradio.git	local_checkout_2026-07-28	601769e2cd42dc67ed20b6028fc388fcd82e0ebd	3081	1991	552	342	299	280	53	0	465
+cryptography	https://github.com/pyca/cryptography.git	local_checkout_2026-07-28	cc40aecb6a567f9c89a2787ebc675c21dd1e285c	3036	903	214	353	275	34	14	0	13
+langchain	https://github.com/langchain-ai/langchain.git	github_recursive_tree_2026-07-28	default_branch	3022	pending_server_download							
+scipy	https://github.com/scipy/scipy.git	github_recursive_tree_2026-07-28	default_branch	3017	pending_server_download							
+fastapi	https://github.com/tiangolo/fastapi.git	local_checkout_2026-07-28	f4cafbc467c225263ad3b5b0d4a7306b42ac855b	2976	2600	394	630	1511	26	2	0	37
+docutils	https://github.com/docutils/docutils.git	local_checkout_2026-07-28	da22cc0f09d50cdb590aec9ec931b62a48f9961e	2975	2218	423	1036	469	55	87	118	30
+pygments	https://github.com/pygments/pygments.git	local_checkout_2026-07-28	8882fe3238a315092f104311153d8c2ba8e33f60	2771	2747	344	2334	48	5	1	0	15
+pandas	https://github.com/pandas-dev/pandas.git	github_recursive_tree_2026-07-28	default_branch	2640	pending_server_download							
+spyder	https://github.com/spyder-ide/spyder.git	github_recursive_tree_2026-07-28	default_branch	2441	pending_server_download							
+numpy	https://github.com/numpy/numpy.git	github_recursive_tree_2026-07-28	default_branch	2333	pending_server_download							
+statsmodels	https://github.com/statsmodels/statsmodels.git	local_checkout_2026-07-28	43066730ab0daa5f1586dc0dbd0a8ca7b79ec456	2235	1844	504	852	195	12	8	267	6
+pymongo	https://github.com/mongodb/mongo-python-driver.git	local_checkout_2026-07-28	4b45e4b0f21dd1be760e59c9f61c1ccfc38c2366	2095	2069	160	1771	84	20	5	0	29
+sympy	https://github.com/sympy/sympy.git	local_checkout_2026-07-28	417e4c0c179624ea71096468c698d6827b2d9f81	2075	1950	848	677	404	15	5	0	1
+sphinx	https://github.com/sphinx-doc/sphinx.git	local_checkout_2026-07-28	c1b618c559e6de70e5198ed6876f5b9fab88face	2059	1580	387	955	200	35	3	0	0
+toga	https://github.com/beeware/toga.git	github_recursive_tree_2026-07-28	default_branch	2043	pending_server_download							
+pillow	https://github.com/python-pillow/Pillow.git	local_checkout_2026-07-28	b39b9649312fbc381060e8c7c7f9f0de4cc63daa	1802	687	231	235	179	20	9	0	13
+scikit-learn	https://github.com/scikit-learn/scikit-learn.git	local_checkout_2026-07-28	f801a5e60f935e868b613ad58dfadb1325d32540	1791	1337	410	302	236	46	44	277	22
+spacy	https://github.com/explosion/spaCy.git	local_checkout_2026-07-28	e67199550e365dacee28b109210c3a43e1477638	1776	1417	586	274	503	39	8	0	7
+hydra	https://github.com/facebookresearch/hydra.git	local_checkout_2026-07-28	7b54c118068c2cb1200a2d17046b2360c04af0cd	1596	1427	126	504	422	121	25	228	1
+keystone	https://github.com/openstack/keystone.git	github_recursive_tree_2026-07-28	default_branch	1483	pending_server_download							
+twisted	https://github.com/twisted/twisted.git	local_checkout_2026-07-28	fe27ab1dae3236564f720beaeb73258ee93cd78a	1468	1404	429	458	487	7	6	0	17
+napari	https://github.com/napari/napari.git	github_recursive_tree_2026-07-28	default_branch	1172	pending_server_download							
+pyramid	https://github.com/Pylons/pyramid.git	local_checkout_2026-07-28	5b13e4a61b479be17c1d97ab504154595813a8f8	1128	1021	50	298	632	4	28	0	9
+pytorch-lightning	https://github.com/Lightning-AI/pytorch-lightning.git	github_recursive_tree_2026-07-28	default_branch	1053	pending_server_download							
+keras	https://github.com/keras-team/keras.git	github_recursive_tree_2026-07-28	default_branch	1022	pending_server_download							
+tomli	https://github.com/hukkin/tomli.git	local_checkout_2026-07-28	5a77b12a7a9f052ce5a20c335d2825658f6aea52	1009	984	6	962	2	8	2	0	4
+poetry	https://github.com/python-poetry/poetry.git	local_checkout_2026-07-28	f46702336862f30050d5c641d5ed6f7568ded793	1006	815	171	581	19	15	27	0	2
+dynaconf	https://github.com/dynaconf/dynaconf.git	local_checkout_2026-07-28	1f251e404993357af0dd2ade142803adf3a7e72e	981	783	370	70	51	263	12	0	17
+networkx	https://github.com/networkx/networkx.git	local_checkout_2026-07-28	a860184e7a2c4acfd0c6304e68d1adaa90aa0a26	973	910	300	280	198	16	17	99	0
+sqlalchemy	https://github.com/sqlalchemy/sqlalchemy.git	local_checkout_2026-07-28	5594b60d4a76e86970e95f6121e8e1d35acc417b	918	884	253	325	210	15	10	71	0
+celery	https://github.com/celery/celery.git	local_checkout_2026-07-28	4b1ea679c927afe182ccd5bcb92687f4fcd694fa	821	746	186	170	307	26	9	41	7
+typer	https://github.com/fastapi/typer.git	local_checkout_2026-07-28	7fb978fbf44c776ca7d9441b47c5e64b00740b40	771	643	262	256	88	19	1	0	17
+pydantic	https://github.com/pydantic/pydantic.git	local_checkout_2026-07-28	b58e339b1dd89f96dc2f26df764512f6293197c6	769	688	232	297	112	37	6	0	4
+hypothesis	https://github.com/HypothesisWorks/hypothesis.git	local_checkout_2026-07-28	8683661fb051b5e541e317c844aa3ad5e907e0dc	700	656	121	406	100	14	8	0	7
+tzdata	https://github.com/python/tzdata.git	local_checkout_2026-07-28	1cab5e208cdeecab244ffdf82f308e06fd2b9d8a	683	51	3	3	34	9	1	0	1
+sanic	https://github.com/sanic-org/sanic.git	local_checkout_2026-07-28	5ffc7b3710838eaf016d2f9612a86a08626915e5	682	484	156	133	127	24	3	37	4
+pytest	https://github.com/pytest-dev/pytest.git	local_checkout_2026-07-28	543b11f2534bb0edc85b86767ed239da9c5bd140	662	618	92	175	319	18	4	0	10
+pyyaml	https://github.com/yaml/pyyaml.git	local_checkout_2026-07-28	34a9bf82357f4952d8f194a5a31f1c39743652d0	642	616	21	582	1	6	1	4	1
+jsonschema	https://github.com/python-jsonschema/jsonschema.git	local_checkout_2026-07-28	c6dc09209c0224af200f0663c52cecaea063de36	629	617	24	458	20	110	5	0	0
+scrapy	https://github.com/scrapy/scrapy.git	local_checkout_2026-07-28	4a165508591da164393c448eebc86c9aa48081da	625	557	169	283	92	9	3	0	1
+dask	https://github.com/dask/dask.git	local_checkout_2026-07-28	e0be88066089296608f6ea9ec2289d0adb3c994d	621	549	181	175	166	24	3	0	0
+poetry-core	https://github.com/python-poetry/poetry-core.git	local_checkout_2026-07-28	5de24118d23a05a23af5d9eb1d8bd98850d09205	618	406	135	212	3	12	44	0	0
+orjson	https://github.com/ijl/orjson.git	local_checkout_2026-07-28	705515d77b28429d0b7c30c3d781abe52e8a1e5a	589	534	98	35	2	398	1	0	0
+django-rest-framework	https://github.com/encode/django-rest-framework.git	local_checkout_2026-07-28	6f0b74def3fcc81e126b87b08e59abdb6c2ad056	585	245	70	77	81	15	2	0	0
+rich	https://github.com/Textualize/rich.git	local_checkout_2026-07-28	46cebbb032f920eb096efbaf23cdc6fe9dd541f7	553	520	106	68	93	194	23	36	0
+zarr-python	https://github.com/zarr-developers/zarr-python.git	local_checkout_2026-07-28	434c7fbc2b30b306082bc8f8259137e58cd5d5e9	545	474	143	193	103	28	6	1	0
+hatch	https://github.com/pypa/hatch.git	local_checkout_2026-07-28	5dae0595d1dfbaa5268aeeee7d81fde604d097d8	537	439	165	148	92	18	3	0	13
+distributed	https://github.com/dask/distributed.git	local_checkout_2026-07-28	cb17a3d0088a65c4152a229df24d07aa0d313482	513	434	162	172	77	18	1	0	4
+sqlmodel	https://github.com/fastapi/sqlmodel.git	local_checkout_2026-07-28	097f4e85a0460dc5a8a3225c9752bed0ced89c8d	507	362	101	131	101	20	1	0	8
+huggingface-hub	https://github.com/huggingface/huggingface_hub.git	local_checkout_2026-07-28	ed48426b53fa6d34ec68b8a5c7d58ec54b852385	496	487	196	102	153	23	11	0	2
+ipython	https://github.com/ipython/ipython.git	local_checkout_2026-07-28	0c587d631a01a3ba01eb783f790a0fc69f6cc953	490	423	160	123	99	20	4	15	2
+aiohttp	https://github.com/aio-libs/aiohttp.git	local_checkout_2026-07-28	2519225794807027b0f3f09c5639f0b772df12cc	479	390	59	98	171	30	3	27	2
+black	https://github.com/psf/black.git	local_checkout_2026-07-28	d2f014ca5da6a1bf903cac45b7aa19dbda9fd864	462	416	45	280	58	22	2	0	9
+falcon	https://github.com/falconry/falcon.git	local_checkout_2026-07-28	4748b806109d29d30537c376c1ea8e85ff703eea	431	375	97	117	98	13	2	45	3
+hpack	https://github.com/python-hyper/hpack.git	local_checkout_2026-07-28	77e36a9cb51a930047ab8d4bed527e4c4d8a9854	420	410	9	386	10	4	1	0	0
+coveragepy	https://github.com/nedbat/coveragepy.git	local_checkout_2026-07-28	088dc601697077364c46967f3ac9afe3bde0083b	410	362	74	191	72	19	4	0	2
+redis-py	https://github.com/redis/redis-py.git	local_checkout_2026-07-28	71042ff549f2f9543fa5580f26ccd28ff03d94f4	393	361	158	124	51	21	5	0	2
+prompt-toolkit	https://github.com/prompt-toolkit/python-prompt-toolkit.git	local_checkout_2026-07-28	236bfb7c15c62e921dc81bac5aefcabb16450f0c	381	336	145	23	31	6	2	129	0
+psycopg	https://github.com/psycopg/psycopg.git	local_checkout_2026-07-28	6a52e77dc38827214b294759823a072841b4819f	375	329	114	130	53	17	8	0	7
+notebook	https://github.com/jupyter/notebook.git	local_checkout_2026-07-28	71cc91fc612a1415166b447a88f76d69ccc85f24	375	235	61	30	62	81	1	0	0
+lxml	https://github.com/lxml/lxml.git	local_checkout_2026-07-28	56a851bb1446dcc0a0ec75fbc5e8b84e0b28d33f	373	291	37	174	64	12	2	0	2
+datasets	https://github.com/huggingface/datasets.git	local_checkout_2026-07-28	41adfd0f9ee9ba3a6b4f719d5b551c5b19ae45e2	363	302	118	80	68	29	6	0	1
+tokenizers	https://github.com/huggingface/tokenizers.git	local_checkout_2026-07-28	3ba8ad0061a885baf052bbb7bbd22857e73e0c4e	362	326	135	44	47	51	21	23	5
+evaluate	https://github.com/huggingface/evaluate.git	local_checkout_2026-07-28	a7dd338386a4fae9a1767e05eb9ef9479513d9e8	362	357	169	17	23	79	69	0	0
+accelerate	https://github.com/huggingface/accelerate.git	local_checkout_2026-07-28	665444ceb62211f2b410d0d0fdb4bc013c5effdf	356	347	99	79	63	24	17	62	3
+websockets	https://github.com/python-websockets/websockets.git	local_checkout_2026-07-28	9064bfe9848e6db3cf84bd5ff9f146bfdb9264ce	349	312	76	62	82	11	2	79	0
+kombu	https://github.com/celery/kombu.git	local_checkout_2026-07-28	4281680ef3a275a7d87433a703790251d9805803	343	315	84	74	120	17	2	17	1
+jupyter-server	https://github.com/jupyter-server/jupyter_server.git	local_checkout_2026-07-28	5b6f030ecf91341261b1879b55297a87f9804183	342	275	71	82	57	18	7	40	0
+seaborn	https://github.com/mwaskom/seaborn.git	local_checkout_2026-07-28	f04b6cd5484267a0885d1fed068e99dff3a1b226	325	298	51	36	153	5	2	50	1
+tornado	https://github.com/tornadoweb/tornado.git	local_checkout_2026-07-28	4d892393adb0a434baeaa98a427d23c6c459a4bc	320	277	52	77	113	16	9	0	10
+tox	https://github.com/tox-dev/tox.git	local_checkout_2026-07-28	10c431cccae092446f61d1bf9483b00179724b2e	313	276	115	113	28	16	1	0	3
+loguru	https://github.com/Delgan/loguru.git	local_checkout_2026-07-28	2a17be730e111cf874d0bf967c4c5da15b7e4670	311	304	19	249	25	10	1	0	0
+werkzeug	https://github.com/pallets/werkzeug.git	local_checkout_2026-07-28	1b00618e787f40dfb21eba29caf8f8be7c8e1d93	291	252	49	42	49	9	4	98	1
+omegaconf	https://github.com/omry/omegaconf.git	local_checkout_2026-07-28	d36501708883371bebc93b2fe7b923d2fb89a17c	284	195	84	50	42	15	3	1	0
+pendulum	https://github.com/python-pendulum/pendulum.git	local_checkout_2026-07-28	5ad098bc7b74d660679f0606673728042b9d4aca	284	224	97	92	26	8	1	0	0
+mkdocs	https://github.com/mkdocs/mkdocs.git	local_checkout_2026-07-28	2862536793b3c67d9d83c33e0dd6d50a791928f8	280	162	73	48	25	13	3	0	0
+tomli-w	https://github.com/hukkin/tomli-w.git	local_checkout_2026-07-28	1210bb6f5708a4dc084cc3deb4a3a3e3939f4d6d	271	264	2	252	1	5	3	0	1
+flit	https://github.com/pypa/flit.git	local_checkout_2026-07-28	ef7f31925305a50bd097f06b913717192490ad44	258	216	55	98	19	33	9	0	2
+myst-parser	https://github.com/executablebooks/MyST-Parser.git	local_checkout_2026-07-28	aa273e3fe6d1242c686b27c55e23f85370606bdd	247	233	28	151	40	11	1	0	2
+flask	https://github.com/pallets/flask.git	local_checkout_2026-07-28	954f5684e4841aad84a8eec7ace7b81a0d3f6831	236	224	23	70	85	9	5	31	1
+trio	https://github.com/python-trio/trio.git	local_checkout_2026-07-28	0524dc174ba9a215098daab33f3cce56198791dc	232	206	85	60	43	14	2	0	2
+virtualenv	https://github.com/pypa/virtualenv.git	local_checkout_2026-07-28	7189e8e018f3390f6ce217f2fe21a55af26f441e	224	190	82	64	27	14	1	0	2
+bottle	https://github.com/bottlepy/bottle.git	local_checkout_2026-07-28	2a743a302a71460bfe4c0b8b7cb99a306b0328c6	219	216	1	44	165	4	2	0	0
+flake8	https://github.com/PyCQA/flake8.git	local_checkout_2026-07-28	bb943328eff3518ee193adbddffdfe15e239c3f7	215	202	36	35	117	13	1	0	0
+pre-commit	https://github.com/pre-commit/pre-commit.git	local_checkout_2026-07-28	1553b465fd7ea42321ae0d04d1b41e706b89ae45	205	171	67	55	3	30	1	0	15
+joblib	https://github.com/joblib/joblib.git	local_checkout_2026-07-28	b030e4e1ed6a227c0e587c31b266c03b3b692372	203	126	46	34	24	8	3	9	2
+distlib	https://github.com/pypa/distlib.git	local_checkout_2026-07-28	454a87c64f0b545138dc4798aa833a4ff8ac2377	199	129	14	89	16	4	6	0	0
+isort	https://github.com/PyCQA/isort.git	local_checkout_2026-07-28	7317ad18f9cdf1affd8d8b57ca8b9b1ea842d748	190	155	46	52	29	20	1	0	7
+alembic	https://github.com/sqlalchemy/alembic.git	local_checkout_2026-07-28	c88fa5afaf2b9783a58a918f3fc73abc44daa0a9	188	163	71	42	33	9	8	0	0
+dramatiq	https://github.com/Bogdanp/dramatiq.git	local_checkout_2026-07-28	f5105d918af967afad035ef013e7507f83492db0	182	152	56	33	24	9	11	19	0
+pipx	https://github.com/pypa/pipx.git	local_checkout_2026-07-28	fc637e1a1ced9e3234cda2bcbefa059c590150ef	171	161	36	45	45	21	3	0	11
+motor	https://github.com/mongodb/motor.git	local_checkout_2026-07-28	dc3e4881503efbabdf861ead01685954c1204dff	169	157	14	54	72	13	1	0	3
+quart	https://github.com/pallets/quart.git	local_checkout_2026-07-28	5817e983d0b586889337a596d674c0c246d68878	165	156	34	31	65	7	5	14	0
+pip-tools	https://github.com/jazzband/pip-tools.git	local_checkout_2026-07-28	24f4230b0fc9c964100b73f81599b0cc4eaff79a	162	132	26	35	43	15	2	7	4
+rq	https://github.com/rq/rq.git	local_checkout_2026-07-28	4fa91f921dd62b64daf2edf5750959363aac50f5	160	143	42	46	38	14	1	2	0
+urllib3	https://github.com/urllib3/urllib3.git	local_checkout_2026-07-28	c2a56d9e524344c715ecbb891fcd25f962a67405	159	140	40	38	40	18	3	0	1
+multidict	https://github.com/aio-libs/multidict.git	local_checkout_2026-07-28	61340408c293f3dee44ca1503868ad39649ad425	157	115	17	33	46	17	2	0	0
+fsspec	https://github.com/fsspec/filesystem_spec.git	local_checkout_2026-07-28	0907962e6b94eea3b4ba86a6cc20b36ddb29f2dd	156	142	46	68	15	10	2	0	1
+sphinx-rtd-theme	https://github.com/readthedocs/sphinx_rtd_theme.git	local_checkout_2026-07-28	795de79c8b311592f5863a25307d85924bf52164	153	62	8	12	29	11	1	0	1
+click	https://github.com/pallets/click.git	local_checkout_2026-07-28	dbf4d14c712750c31e15916b659925683150533b	149	141	16	34	45	9	12	24	1
+channels	https://github.com/django/channels.git	local_checkout_2026-07-28	4188a65617f8a3ab84e43f25969ceebae5dc3361	148	132	21	29	73	6	3	0	0
+imageio	https://github.com/imageio/imageio.git	local_checkout_2026-07-28	c7f8249472f63d6b3c0b8cc9fae823714931c36e	148	132	55	33	30	9	3	0	2
+soupsieve	https://github.com/facelessuser/soupsieve.git	local_checkout_2026-07-28	751c57b2c7e978e206b94b7dba17f8e2af392e19	147	143	8	96	29	9	1	0	0
+packaging	https://github.com/pypa/packaging.git	local_checkout_2026-07-28	40d76fbedf22519d73229bc8c4c6a6dbfddea44e	132	112	38	33	28	12	1	0	0
+attrs	https://github.com/python-attrs/attrs.git	local_checkout_2026-07-28	3823062f1296242fe1ac620834540ffae4eba488	130	105	21	34	36	12	2	0	0
+nbformat	https://github.com/jupyter/nbformat.git	local_checkout_2026-07-28	ceaf199c008c06c5bb45b7c337e520c4f154d67f	130	118	38	48	11	17	1	0	3
+requests	https://github.com/psf/requests.git	local_checkout_2026-07-28	cd90742ed94d901759e26766197d0ce7c7bd9c8e	129	109	19	37	34	15	4	0	0
+starlette	https://github.com/encode/starlette.git	local_checkout_2026-07-28	01f46378120fe2c6312074ed7e997e3b5f7d8c20	127	118	33	35	34	8	2	0	6
+uvicorn	https://github.com/encode/uvicorn.git	local_checkout_2026-07-28	dd4394c3cbfd9f27a696a7b08047149690058158	126	106	33	33	23	9	1	0	7
+httpx	https://github.com/encode/httpx.git	local_checkout_2026-07-28	b5addb64f0161ff6bfe94c124ef76f6a1fba5254	125	110	23	39	32	7	1	0	8
+greenlet	https://github.com/python-greenlet/greenlet.git	local_checkout_2026-07-28	74b3c41d4a124221b515db1a5694d185b82cc13c	124	110	55	28	21	5	1	0	0
+asyncpg	https://github.com/MagicStack/asyncpg.git	local_checkout_2026-07-28	db8ecc2a38e16fb0c090aef6f5506547c2831c24	123	86	28	39	12	4	1	0	2
+structlog	https://github.com/hynek/structlog.git	local_checkout_2026-07-28	ba1a17857a9634ec790370aa09effabbcab3e067	118	101	21	25	43	11	1	0	0
+safetensors	https://github.com/huggingface/safetensors.git	local_checkout_2026-07-28	6eb4dc9a28ebce297606e0f4836bbf28839cacef	118	102	35	17	19	27	4	0	0
+anyio	https://github.com/agronholm/anyio.git	local_checkout_2026-07-28	c690faa461d759d05252a5bc865654caa158392d	115	107	37	34	26	9	1	0	0
+h2	https://github.com/python-hyper/h2.git	local_checkout_2026-07-28	dc5da5c3329e293492c97ff2243e93ede84f2d20	111	101	13	31	24	4	1	27	1
+boltons	https://github.com/mahmoud/boltons.git	local_checkout_2026-07-28	979fa9b613fa8c0a455ae16ea6f2ec91c11ecafe	111	108	33	33	36	5	1	0	0
+tqdm	https://github.com/tqdm/tqdm.git	local_checkout_2026-07-28	75bdb6c379bcfc6c592b6342dc791a092b5d6ae0	108	96	35	22	9	14	2	13	1
+marshmallow	https://github.com/marshmallow-code/marshmallow.git	local_checkout_2026-07-28	f28f76625b03c12cb64614c5f2a04e1f515e0299	107	95	15	18	49	7	1	5	0
+jinja	https://github.com/pallets/jinja.git	local_checkout_2026-07-28	5ef70112a1ff19c05324ff889dd30405b1002044	107	101	24	34	26	8	1	6	2
+ujson	https://github.com/ultrajson/ultrajson.git	local_checkout_2026-07-28	2214bcbee897c90904458e2154cb58be7039a77b	106	86	28	32	6	17	2	0	1
+build	https://github.com/pypa/build.git	local_checkout_2026-07-28	01165b22010c3b27d3555064ceb9ed3eaf575f0f	102	92	13	40	25	12	2	0	0
+jupyter-client	https://github.com/jupyter/jupyter_client.git	local_checkout_2026-07-28	8d760b1efeff2ac7aa2b4b75c44023e59c6945f8	102	96	38	23	23	11	1	0	0
+nox	https://github.com/wntrblm/nox.git	local_checkout_2026-07-28	d73f96a257af685c948326cd37a3125ffbe778dc	99	90	23	39	13	14	1	0	0
+dateutil	https://github.com/dateutil/dateutil.git	local_checkout_2026-07-28	48bd1af97e71baf8e96fce5b663d589caac8f147	97	88	19	15	40	11	1	0	2
+yarl	https://github.com/aio-libs/yarl.git	local_checkout_2026-07-28	d7d5867f38d9b866a774d8976b1c3064538f5807	97	85	18	18	20	26	3	0	0
+frozenlist	https://github.com/aio-libs/frozenlist.git	local_checkout_2026-07-28	57b4c3bf901821697ade8e3c699c59cae6997a92	97	84	9	3	44	23	3	0	2
+charset-normalizer	https://github.com/jawah/charset_normalizer.git	local_checkout_2026-07-28	cc6840753f17f00dea4e339ce37507747217e916	95	87	17	13	45	11	1	0	0
+watchdog	https://github.com/gorakhargosh/watchdog.git	local_checkout_2026-07-28	c9edf3296d9edb9afded6adfaf3987e87ca8f928	93	80	28	26	17	8	1	0	0
+httpcore	https://github.com/encode/httpcore.git	local_checkout_2026-07-28	10a658221deb38a4c5b16db55ab554b0bf731707	92	86	30	22	17	7	1	0	9
+humanize	https://github.com/python-humanize/humanize.git	local_checkout_2026-07-28	c3a124cdeb272d7f63bc0aa66f79c6fbafd2fc6d	86	47	6	7	14	17	1	0	2
+traitlets	https://github.com/ipython/traitlets.git	local_checkout_2026-07-28	3646337430a894d7bc84cf166a1f6176b81648bc	86	77	21	15	27	9	2	3	0
+tenacity	https://github.com/jd/tenacity.git	local_checkout_2026-07-28	b2cd0274c67610d615019ab4745f521504a0576d	84	79	12	9	4	53	1	0	0
+pytz	https://github.com/stub42/pytz.git	local_checkout_2026-07-28	45957c55be9dbf013b636aeb7d22dc7bec81a9f4	84	38	18	5	4	7	3	0	1
+billiard	https://github.com/celery/billiard.git	local_checkout_2026-07-28	21a2e1c2b94115d054762bb0bcee6b883d4ce324	82	77	35	13	16	12	1	0	0
+tomlkit	https://github.com/python-poetry/tomlkit.git	local_checkout_2026-07-28	2c80bf0b79bdffa98c73e0308076dbbaa5fdf7aa	81	73	12	43	10	7	1	0	0
+toolz	https://github.com/pytoolz/toolz.git	local_checkout_2026-07-28	568c2b8393973cd172a466546c9d95779c452438	81	76	16	30	19	7	1	3	0
+fire	https://github.com/google/python-fire.git	local_checkout_2026-07-28	716bbc23d7eca949fdb682172283c8d18f742cb6	79	70	23	26	8	4	2	6	1
+pycodestyle	https://github.com/PyCQA/pycodestyle.git	local_checkout_2026-07-28	8b530596edc932c5652da3d8771b42f0bb506dce	78	73	43	11	11	7	1	0	0
+pluggy	https://github.com/pytest-dev/pluggy.git	local_checkout_2026-07-28	ffa27787c612606f66bfd0ed6c6f6f2d300549e9	75	67	9	12	24	16	3	0	3
+pydocstyle	https://github.com/PyCQA/pydocstyle.git	local_checkout_2026-07-28	8d0cdfc93e86e096bb5753f07dc5c7c373e63837	74	67	10	27	20	9	1	0	0
+nbclient	https://github.com/jupyter/nbclient.git	local_checkout_2026-07-28	0811ff44c63c9853c4d6ba7265d7042ca7f8742a	71	64	8	29	15	11	1	0	0
+pyproject-hooks	https://github.com/pypa/pyproject-hooks.git	local_checkout_2026-07-28	d9ee8a0fe9f1fe351187ff85965a8b8fcb7e78a6	70	64	5	45	8	5	1	0	0
+h11	https://github.com/python-hyper/h11.git	local_checkout_2026-07-28	62c5068c971579d61fa1b55373390e12f25fd856	69	55	13	12	18	6	4	2	0
+jupyter-core	https://github.com/jupyter/jupyter_core.git	local_checkout_2026-07-28	2e63fd3928a979844fa0c2a247ee1937bbae9a99	64	59	10	23	11	10	1	2	2
+simplejson	https://github.com/simplejson/simplejson.git	local_checkout_2026-07-28	fa8feea8837e9859b207ae1883051b97510ca3e6	62	59	13	35	4	4	1	0	2
+msgpack-python	https://github.com/msgpack/msgpack-python.git	local_checkout_2026-07-28	659ee98d5268621146a8b69b803d2e1f7c33d20e	61	55	12	21	9	10	2	0	1
+watchfiles	https://github.com/samuelcolvin/watchfiles.git	local_checkout_2026-07-28	42257e82089c3ef880aba8a2f2fc1662a663d61e	61	54	6	22	10	12	2	0	2
+installer	https://github.com/pypa/installer.git	local_checkout_2026-07-28	5a2134bebaadf0c5087ddbaff6cd77abbd28271d	57	45	12	9	18	5	1	0	0
+aiosignal	https://github.com/aio-libs/aiosignal.git	local_checkout_2026-07-28	516a879e1f993bd71a13d2c05908bdaa282ae9af	56	46	2	2	19	19	1	0	3
+vine	https://github.com/celery/vine.git	local_checkout_2026-07-28	6b219f672964b31e02174262c024102254e56b66	54	41	6	6	16	11	2	0	0
+filelock	https://github.com/tox-dev/filelock.git	local_checkout_2026-07-28	1efb8932c08789deb08ad93a91d8996cc36bb9cc	54	50	14	15	11	9	1	0	0
+automat	https://github.com/glyph/automat.git	local_checkout_2026-07-28	bd5651c7970d2b4bfaa197f23777e469c5060e81	54	47	9	7	24	6	1	0	0
+itsdangerous	https://github.com/pallets/itsdangerous.git	local_checkout_2026-07-28	672971d66a2ef9f85151e53283113f33d642dabd	50	45	8	6	21	8	1	0	1
+databases	https://github.com/encode/databases.git	local_checkout_2026-07-28	ae3fb16f40201d9ed0ed31bea31a289127169568	50	43	12	9	7	6	2	0	7
+arrow	https://github.com/arrow-py/arrow.git	local_checkout_2026-07-28	2224255c4acc594d734cef0bbc83360452a67983	50	46	10	10	14	11	1	0	0
+argcomplete	https://github.com/kislyuk/argcomplete.git	local_checkout_2026-07-28	6b4528d801bc38e4be7f374ffda416fd82785529	49	38	11	8	9	6	2	0	2
+colorama	https://github.com/tartley/colorama.git	local_checkout_2026-07-28	841634ed2a0da5d5ac2d867db533da8131266cb2	49	45	16	11	5	6	2	0	5
+service-identity	https://github.com/pyca/service-identity.git	local_checkout_2026-07-28	87998fcbe4fbd7453a5c28c736164fc16ce0d564	48	42	5	9	17	10	1	0	0
+markupsafe	https://github.com/pallets/markupsafe.git	local_checkout_2026-07-28	b2e4d9c7687be25695fffbe93a37622302b24fb1	46	39	4	7	17	9	1	0	1
+python-dotenv	https://github.com/theskumar/python-dotenv.git	local_checkout_2026-07-28	751f8c148222e58aa173c83c4e5e6cfccb2cc124	46	40	7	12	9	10	1	0	1
+platformdirs	https://github.com/platformdirs/platformdirs.git	local_checkout_2026-07-28	99977a9bce875ebc199fcda0d50b4659eb870527	44	40	9	8	12	10	1	0	0
+w3lib	https://github.com/scrapy/w3lib.git	local_checkout_2026-07-28	385bffab73e64fea086b61bc350b19722850c05a	44	38	9	13	7	8	1	0	0
+incremental	https://github.com/twisted/incremental.git	local_checkout_2026-07-28	830ebeddf654cb39fb3a19493888588a8ba8e907	44	36	4	19	4	8	1	0	0
+cachetools	https://github.com/tkem/cachetools.git	local_checkout_2026-07-28	e164b7020e4211b57d20fe2b252d931af6244ad4	43	36	5	14	9	7	1	0	0
+s3fs	https://github.com/fsspec/s3fs.git	local_checkout_2026-07-28	b7ec8db5170d8a9afeeadc9efb7b4292a335bf6b	43	37	7	8	14	7	1	0	0
+parsel	https://github.com/scrapy/parsel.git	local_checkout_2026-07-28	05b3d37bf292d012f3d0b71fb7f0697d03af113e	43	38	5	13	13	6	1	0	0
+freezegun	https://github.com/spulec/freezegun.git	local_checkout_2026-07-28	92d61b3f5c31942a1039713574487bdcfcdbbfff	40	33	5	17	2	8	1	0	0
+wsproto	https://github.com/python-hyper/wsproto.git	local_checkout_2026-07-28	5e0685d0740ec30716897442f336de1118f5f40a	39	33	9	8	9	4	1	2	0
+more-itertools	https://github.com/more-itertools/more-itertools.git	local_checkout_2026-07-28	c2859de7ae7b791b77c33462a58f81f9a4d9d5d6	39	30	3	4	16	6	1	0	0
+zipp	https://github.com/jaraco/zipp.git	local_checkout_2026-07-28	29a7a55c6bac1a6f705b54135dbea82d03e997c3	38	33	6	11	6	9	1	0	0
+click-option-group	https://github.com/click-contrib/click-option-group.git	local_checkout_2026-07-28	11c161d0f66768510f45459a38e673a00b1918d8	36	27	4	5	8	9	1	0	0
+outcome	https://github.com/python-trio/outcome.git	local_checkout_2026-07-28	03ed6218b08001877745bb1a9e180c8c5cf7c903	35	25	4	4	11	3	2	0	1
+idna	https://github.com/kjd/idna.git	local_checkout_2026-07-28	5a954ffed62b15e2a313e5de0f949f60ed15416e	34	28	10	7	4	5	2	0	0
+pyflakes	https://github.com/PyCQA/pyflakes.git	local_checkout_2026-07-28	59ec4593efd4c69ce00fdb13c40fcf5f3212ab10	32	25	6	13	1	3	1	0	1
+docopt	https://github.com/docopt/docopt.git	local_checkout_2026-07-28	8fea867d4220f1095dae9d6264ec5aa4031fb712	31	28	1	3	0	4	1	19	0
+sniffio	https://github.com/python-trio/sniffio.git	local_checkout_2026-07-28	6996e05d9b9debe32f42f709c8041e744f850478	30	19	3	1	8	4	2	0	1
+beautifulsoup4	https://github.com/wention/BeautifulSoup4.git	local_checkout_2026-07-28	03a2b3a9d1fc5877212d9d382a512663f24c887d	30	28	8	9	7	1	1	0	2
+nodeenv	https://github.com/ekalinin/nodeenv.git	local_checkout_2026-07-28	d1a89c4a0d2eae350f43368a1c8ec3b56fbcabff	29	15	1	4	1	6	3	0	0
+hyperframe	https://github.com/python-hyper/hyperframe.git	local_checkout_2026-07-28	632e309bf6d76d6a3cd04e3cbc0b006eddbf7056	28	20	4	3	8	4	1	0	0
+backoff	https://github.com/litl/backoff.git	local_checkout_2026-07-28	d82b23c42d7a7e2402903e71e7a7f03014a00076	28	23	9	8	1	4	1	0	0
+typing_extensions	https://github.com/python/typing_extensions.git	local_checkout_2026-07-28	72895d0bbc616c8b0698faac9680f5325b0c25e5	27	23	1	2	9	9	1	0	1
+blinker	https://github.com/pallets-eco/blinker.git	local_checkout_2026-07-28	c3364059663df1ddce32799d6b1922af89a345f6	27	22	3	4	7	7	1	0	0
+tabulate	https://github.com/astanin/python-tabulate.git	local_checkout_2026-07-28	268615a5c27dc40e5c22454c07b44d5c50410da0	26	22	4	9	0	6	1	2	0
+readthedocs-sphinx-ext	https://github.com/readthedocs/readthedocs-sphinx-ext.git	local_checkout_2026-07-28	13edf78bab374f51e314e4994c319fadbab806f2	26	20	5	9	0	5	1	0	0
+constantly	https://github.com/twisted/constantly.git	local_checkout_2026-07-28	c0ca511f6f74b8793c2dd984b0ed202ad0f50558	25	17	4	2	5	5	1	0	0
+identify	https://github.com/pre-commit/identify.git	local_checkout_2026-07-28	afb23eaaa312ca45d7eeab808df2bd738243ccf9	24	16	5	3	1	5	1	0	1
+bcrypt	https://github.com/pyca/bcrypt.git	local_checkout_2026-07-28	f9b7febe5c3f31a8559653d23bd3d1a8771bef40	23	15	4	1	1	8	1	0	0
+async-timeout	https://github.com/aio-libs/async-timeout.git	local_checkout_2026-07-28	7dc0022fb8160e3d7905cefa279e034e37063814	21	17	1	1	1	12	2	0	0
+certifi	https://github.com/certifi/python-certifi.git	local_checkout_2026-07-28	a31ef39bb5906af7dc9729890f7e4e04e75afdae	21	14	3	1	1	8	1	0	0
+iniconfig	https://github.com/pytest-dev/iniconfig.git	local_checkout_2026-07-28	77db208ab4ae0cd2061d909fe222a1db72867850	16	10	3	3	0	3	1	0	0
+python-json-logger	https://github.com/madzak/python-json-logger.git	local_checkout_2026-07-28	be42d82ebd1b3276b739a314545f7a3f518ff222	16	10	1	1	2	5	1	0	0
+cfgv	https://github.com/asottile/cfgv.git	local_checkout_2026-07-28	51aa420d7c2b857756b0933918916bc3e5b8ef44	12	9	1	1	1	5	1	0	0
+mccabe	https://github.com/PyCQA/mccabe.git	local_checkout_2026-07-28	60cf21c21f8e5880f9907561c53732e80d1be400	10	7	1	1	0	4	1	0	0
+sentry	https://github.com/getsentry/sentry.git	github_recursive_tree_2026-07-28	default_branch	20721	pending_server_download							
+superset	https://github.com/apache/superset.git	github_recursive_tree_2026-07-28	default_branch	10370	pending_server_download							
+galaxy	https://github.com/galaxyproject/galaxy.git	github_recursive_tree_2026-07-28	default_branch	8272	pending_server_download							
+erpnext	https://github.com/frappe/erpnext.git	github_recursive_tree_2026-07-28	default_branch	5447	pending_server_download							
+calibre	https://github.com/kovidgoyal/calibre.git	github_recursive_tree_2026-07-28	default_branch	4910	pending_server_download							
+frappe	https://github.com/frappe/frappe.git	github_recursive_tree_2026-07-28	default_branch	3790	pending_server_download							
+localstack	https://github.com/localstack/localstack.git	github_recursive_tree_2026-07-28	default_branch	3738	pending_server_download							
+pants	https://github.com/pantsbuild/pants.git	github_recursive_tree_2026-07-28	default_branch	3354	pending_server_download							
+ironic	https://github.com/openstack/ironic.git	github_recursive_tree_2026-07-28	default_branch	2927	pending_server_download							
+mmdetection	https://github.com/open-mmlab/mmdetection.git	github_recursive_tree_2026-07-28	default_branch	2443	pending_server_download							
+awx	https://github.com/ansible/awx.git	github_recursive_tree_2026-07-28	default_branch	1816	pending_server_download							
+heat	https://github.com/openstack/heat.git	github_recursive_tree_2026-07-28	default_branch	1338	pending_server_download							
+swift	https://github.com/openstack/swift.git	github_recursive_tree_2026-07-28	default_branch	927	pending_server_download							

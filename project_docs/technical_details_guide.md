@@ -297,15 +297,18 @@ readme
 
 好处是不同 repo 的规模更均衡，构图和 packing 也更容易运行。代价是可能截掉一个仓库中较深的 source、test 或 docs 文件，导致部分真实 dependency 消失。
 
-截至当前本地快照，`repo_main` 实际使用每 repo 50 个文档，包含：
+正式 `repo_main` 以服务器分步手册为准：
 
 ```text
-191 个 repo group
-8595 个 Document
-75268 条原始 hard/weak edge
+232 个基础 repository source
+585 个大型 repository 候选
+服务器审计后生成约 1B-token 的最终 source list
+每个 repo 最多 1000 个有效 Document
+先按 repo 划分 split，再分别构建 graph
 ```
 
-所以它是当前本地冻结快照，不是服务器计划中每 repo 500 文档的大版本。
+实际 Document、edge 和 token 数量必须从服务器当次生成的 size report、
+dataset report、graph report 和 packing summary 读取，不能沿用旧本地快照。
 
 ### 2.7 当前数据层必须诚实说明的限制
 
@@ -313,7 +316,7 @@ readme
 - 超长代码文件不会自动切成多个 chunk，而是在 packing 前按窗口长度截断；
 - source type 是路径启发式分类；
 - 当前 dataset card 中 license metadata 仍为 `unknown`，正式论文数据卡需要补齐；
-- 本地 cap=50 会降低 dependency graph 的完整性；
+- cap=1000 用于保留更完整的 repo 内 source/test/docs 关系；
 - 大 cap 构图较慢，主要瓶颈来自同组文档对上的规则判断。
 
 ## 3. 按 repo / collection 分组划分数据
@@ -695,7 +698,9 @@ import relation 会先用文件 stem 和模块路径做 hint 预筛选，减少�
 O(sum_g |D_g|^2)
 ```
 
-这解释了为什么本地 cap=200/500 的 hard-edge 构建明显变慢。
+这也意味着正式设置从 cap=500 提高到 cap=1000 后，hard-edge 构建会
+明显变慢。因此服务器流程必须先按 repo 划分 documents，再对各 split
+使用 `--workers` 并行构图。
 
 ### 4.6 当前 hard graph 不是 AST/dataflow 图
 
@@ -800,7 +805,7 @@ max(320, 120 * 4, 8 * 12) = 480
 
 个候选进入完整 feature 计算。
 
-当前本地 `repo_main` 使用 `cap=50`，每个 repo 都远小于 320，因此这批本地 soft graph 实际走的是“组内全候选扫描”，没有触发大 group 的倒排召回分支。倒排召回主要服务于未来 cap=500 或更大的正式数据集。
+正式 `repo_main` 使用 `cap=1000`。大 repo 会触发倒排召回分支，先将候选压缩到有限集合，再进行完整 feature 计算；小 repo 仍可能执行组内全候选扫描。
 
 另外，当前 repository document metadata 没有显式写入 `parent` 字段，父目录是由 `Document.parent` 属性从 path 动态计算的；而候选召回中的 `parent_postings` 读取 metadata。因此在当前 repo 数据上，这一条倒排召回通道通常为空，真正的同目录信息仍会在后续 `section_or_file_proximity` feature 中计算。正式扩大数据前需要统一这两个数据接口。
 
@@ -1644,9 +1649,10 @@ semantic:
   使用 TF-IDF cosine 选择语义相似文档。
 
 datasculpt_original:
-  DataSculpt 外部基线的单节点执行端口。从 split documents 执行 BGE-M3
-  embedding、语义聚类和 semantic-driven largest-fit 分配，直接输出统一
-  packed JSONL，不读取 dependency edges。
+  DataSculpt 外部基线的论文 Algorithms 1、2 受控单节点实现。从 split
+  documents 执行 tokenizer 分段、BGE-M3、semantic-density 初始化、
+  FAISS-HNSW ISODATA variant 和 additive semantic-driven largest-fit。
+  不读取 dependency edges；论文未公布的权重使用显式等权值并写入报告。
 
 dependency_aware_high_precision_hard_only:
   只看高精度 hard relation，验证显式结构依赖本身。
@@ -1677,7 +1683,7 @@ dependency_aware_hard_plus_soft_same_docs_random_order / reverse_order:
 
 ### 12.2 数据层边界
 
-- 当前 `repo_main` 本地版 cap=50；
+- 正式 `repo_main` 使用服务器审计生成的约 1B-token source list 和 cap=1000；
 - repo 文件仍是 file-level Document；
 - license metadata 还需要正式补齐；
 - Python repo 是主场景，mixed tech/web 仍应作为泛化实验；

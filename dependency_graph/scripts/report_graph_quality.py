@@ -4,8 +4,11 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+import time
 from collections import Counter
 from pathlib import Path
+
+from tqdm.auto import tqdm
 
 ROOT = Path(__file__).resolve().parents[2]
 SRC = ROOT / "implementation" / "src"
@@ -23,22 +26,57 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--edges", required=True, type=Path)
     parser.add_argument("--split-dir", type=Path)
     parser.add_argument("--output", required=True, type=Path)
+    parser.add_argument("--no-progress", action="store_true")
     return parser.parse_args()
 
 
 def main() -> None:
     args = parse_args()
-    documents = read_documents(args.documents)
-    edges = read_dependency_edges(args.edges)
-    report = render_report(documents, edges, args.split_dir)
+    started = time.monotonic()
+    if not args.documents.is_file():
+        raise FileNotFoundError(f"Document JSONL does not exist: {args.documents}")
+    if not args.edges.is_file():
+        raise FileNotFoundError(f"dependency edge JSONL does not exist: {args.edges}")
+    print(
+        f"[START] stage=report_graph_quality documents={args.documents} "
+        f"edges={args.edges}",
+        flush=True,
+    )
+    documents = read_documents(
+        args.documents,
+        show_progress=not args.no_progress,
+        progress_desc="graph quality: read documents",
+    )
+    edges = read_dependency_edges(
+        args.edges,
+        show_progress=not args.no_progress,
+        progress_desc="graph quality: read edges",
+    )
+    print(
+        f"[STAGE] analyze graph documents={len(documents)} edges={len(edges)}",
+        flush=True,
+    )
+    report = render_report(
+        documents,
+        edges,
+        args.split_dir,
+        show_progress=not args.no_progress,
+    )
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(report, encoding="utf-8")
-    print(f"documents={len(documents)}")
-    print(f"edges={len(edges)}")
-    print(f"output={args.output}")
+    print(f"[DONE] documents={len(documents)}")
+    print(f"[DONE] edges={len(edges)}")
+    print(f"[DONE] elapsed_seconds={time.monotonic() - started:.1f}")
+    print(f"[DONE] output={args.output}")
 
 
-def render_report(documents, edges, split_dir: Path | None = None) -> str:
+def render_report(
+    documents,
+    edges,
+    split_dir: Path | None = None,
+    *,
+    show_progress: bool = False,
+) -> str:
     doc_by_id = {document.docid: document for document in documents}
     groups = [_group_value(document) for document in documents]
     source_types = Counter(document.source_type for document in documents)
@@ -58,7 +96,14 @@ def render_report(documents, edges, split_dir: Path | None = None) -> str:
     hard_edges = 0
     soft_edges = 0
     weak_edges = 0
-    for edge in edges:
+    for edge in tqdm(
+        edges,
+        desc="graph quality: analyze edges",
+        unit="edge",
+        disable=not show_progress,
+        dynamic_ncols=True,
+        mininterval=1.0,
+    ):
         labels = edge.metadata.get("labels") or edge.relation.split("+")
         label_set = {str(label) for label in labels}
         source_doc = doc_by_id.get(edge.source_docid)
@@ -261,5 +306,18 @@ def _split_audit(split_dir: Path | None) -> tuple[str, dict[str, object]]:
     return "none", {"counts": counts}
 
 
+def _entrypoint() -> None:
+    try:
+        main()
+    except Exception as exc:
+        print(
+            f"[ERROR] stage=report_graph_quality "
+            f"error={type(exc).__name__}: {exc}",
+            file=sys.stderr,
+            flush=True,
+        )
+        raise
+
+
 if __name__ == "__main__":
-    main()
+    _entrypoint()

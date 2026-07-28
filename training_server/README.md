@@ -9,7 +9,7 @@ packing 窗口。完整流程按步骤写在 `server_step_by_step.md` 中，不�
 ```text
 server_step_by_step.md              服务器全流程分步操作说明
 training_control_checklist.md       正式对比实验的控制变量清单
-scripts/run_7b_8k_qlora.sh          单次 8 卡 QLoRA 启动器
+scripts/run_7b_8k_qlora.sh          单次 8 卡、8K/16K QLoRA 启动器
 scripts/train_causal_lm_qlora.py    QLoRA 训练实现
 outputs/                            adapter、checkpoint 和日志，默认不提交 Git
 ```
@@ -28,21 +28,22 @@ sensitivity、packing freeze 等整合脚本已经移出当前目录，保存在
 训练只读取 packed JSONL，不直接读取 dependency edges：
 
 ```text
-TRAIN_FILE=packing_strategies/outputs/<dataset>/<train_output>/<method>_8192.jsonl
-VALIDATION_FILE=packing_strategies/outputs/<dataset>/<validation_output>/<method>_8192.jsonl
+TRAIN_FILE=packing_strategies/outputs/<dataset>/<train_output>/<method>_<8192-or-16384>.jsonl
+VALIDATION_FILE=packing_strategies/outputs/<dataset>/<validation_output>/<method>_<8192-or-16384>.jsonl
 ```
 
 普通 baseline 的窗口直接从 split documents 构建；dependency-aware 方法的
 窗口由 split documents 和对应 edges 共同构建。两者生成 packed JSONL 后，
 使用完全相同的训练脚本。
 
-因此不需要等待 dependency graph 全部完成：`same_repo`、`bm25`、`semantic`
-和 `datasculpt_original` 的 train/validation 窗口准备好后即可先训练。edges
-完成后再生成并训练 dependency-aware 方法。不同方法不要求同时启动，只要求
-最终训练控制变量和 active-token budget 一致。
+因此不需要等待 dependency graph 全部完成：`random`、`same_repo`、`bm25`、
+`semantic` 和 `datasculpt_original` 的 train/validation 窗口准备好后即可先
+训练。edges 完成后再生成并训练 dependency-aware 方法。不同方法不要求同时
+启动，只要求最终训练控制变量和 active-token budget 一致。
 
-DataSculpt 的窗口生成会使用 BGE-M3 和 GPU，不能和占用同一组 8 卡的 QLoRA
-同时运行；应先生成 DataSculpt 窗口，再启动对应训练。
+DataSculpt 的严格窗口生成会使用 BGE-M3 和 GPU，随后在 CPU 上执行
+FAISS-HNSW/ISODATA；不能和占用同一组 8 卡的 QLoRA 同时运行。应先生成并验收
+DataSculpt 的 `run_report.json`，再启动对应训练。
 
 ## 最小训练命令
 
@@ -50,15 +51,26 @@ DataSculpt 的窗口生成会使用 BGE-M3 和 GPU，不能和占用同一组 8 
 MODEL=Qwen/Qwen2.5-Coder-7B \
 TRAIN_FILE=packing_strategies/outputs/repo_main/train_8192_hard_soft/dependency_aware_hard_gate_soft_fill_8192.jsonl \
 VALIDATION_FILE=packing_strategies/outputs/repo_main/validation_8192_hard_soft/dependency_aware_hard_gate_soft_fill_8192.jsonl \
-OUTPUT_DIR=training_server/outputs/qwen7b_8k_hard_gate_soft_fill_100m_seed42 \
-RUN_NAME="$(date +%F)_qwen7b_8k_hard_gate_soft_fill_100m_seed42" \
-TARGET_ACTIVE_TOKENS=100000000 \
+OUTPUT_DIR=training_server/outputs/qwen7b_8k_hard_gate_soft_fill_1b_seed42 \
+RUN_NAME="$(date +%F)_qwen7b_8k_hard_gate_soft_fill_1b_seed42" \
+TARGET_ACTIVE_TOKENS=1000000000 \
+MAX_SEQ_LENGTH=8192 \
 SEED=42 \
 NPROC_PER_NODE=8 \
 bash training_server/scripts/run_7b_8k_qlora.sh
 ```
 
-默认为正式 100M active-token 配置：完整读取 train/validation packed
+默认为正式 1B active-token 配置：完整读取 train/validation packed
 JSONL，根据实际 tokenized 长度自动换算每种方法的 `max_steps`，并在
 `OUTPUT_DIR/training_budget.json` 中记录实际 active tokens。如果只做 smoke，
 必须显式设置 `MAX_STEPS`、`MAX_TRAIN_SAMPLES` 和 `MAX_VALIDATION_SAMPLES`。
+
+训练日志会同时写入终端和 `OUTPUT_DIR/training.log`。数据读取和 tokenization
+显示进度条；正式训练每隔 `LOGGING_STEPS` 输出 `step/max_steps`、完成百分比、
+active tokens、tokens/s、ETA、loss 和显存峰值。机器重连后可执行
+`tail -f OUTPUT_DIR/training.log` 查看后台进度。
+
+活动实验只接受 `MAX_SEQ_LENGTH=8192` 或 `16384`。未显式设置梯度累积时，
+启动器分别使用 4 和 2，使满窗口条件下两种长度的最大 tokens/update 对齐。
+16K 输入必须读取对应的 `_16384.jsonl`，并使用独立的 `qwen7b_16k_*`
+输出目录。

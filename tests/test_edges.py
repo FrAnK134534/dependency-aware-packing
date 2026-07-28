@@ -108,3 +108,22 @@ def test_build_dependency_edges_workers_match_serial() -> None:
     parallel = [edge.to_json() for edge in build_dependency_edges(docs, workers=2)]
 
     assert parallel == serial
+
+
+def test_build_dependency_edges_reports_group_progress(capsys) -> None:
+    docs = [
+        Document(
+            "repo:README.md",
+            "Use src/model.py.",
+            {"repo": "repo", "path": "README.md", "source_type": "readme"},
+        ),
+        Document(
+            "repo:src/model.py",
+            "class Model: pass",
+            {"repo": "repo", "path": "src/model.py", "source_type": "source"},
+        ),
+    ]
+
+    build_dependency_edges(docs, show_progress=True)
+
+    assert "hard dependency groups" in capsys.readouterr().err

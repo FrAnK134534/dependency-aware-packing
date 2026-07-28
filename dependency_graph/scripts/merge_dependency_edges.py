@@ -3,9 +3,12 @@ from __future__ import annotations
 
 import argparse
 import sys
+import time
 from collections import OrderedDict
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterable
+
+from tqdm.auto import tqdm
 
 ROOT = Path(__file__).resolve().parents[2]
 SRC = ROOT / "implementation" / "src"
@@ -24,28 +27,75 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--soft-edges", required=True, type=Path)
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--max-weight", type=float, default=2.0)
+    parser.add_argument("--no-progress", action="store_true", help="Disable merge progress bars.")
     return parser.parse_args()
 
 
 def main() -> None:
     args = parse_args()
-    hard_edges = read_dependency_edges(args.hard_edges)
-    soft_edges = read_dependency_edges(args.soft_edges)
-    merged = merge_dependency_edges(hard_edges, soft_edges, max_weight=args.max_weight)
-    write_dependency_edges(args.output, merged)
-    print(f"hard_edges={len(hard_edges)}")
-    print(f"soft_edges={len(soft_edges)}")
-    print(f"merged_edges={len(merged)}")
-    print(f"output={args.output}")
+    started = time.monotonic()
+    try:
+        if not args.hard_edges.is_file():
+            raise FileNotFoundError(f"hard edge file does not exist: {args.hard_edges}")
+        if not args.soft_edges.is_file():
+            raise FileNotFoundError(f"soft edge file does not exist: {args.soft_edges}")
+        print(
+            f"[START] stage=merge_dependency_edges hard={args.hard_edges} "
+            f"soft={args.soft_edges}",
+            flush=True,
+        )
+        print("[STAGE] load hard edges", flush=True)
+        hard_edges = read_dependency_edges(
+            args.hard_edges,
+            show_progress=not args.no_progress,
+            progress_desc="merge: read hard edges",
+        )
+        print("[STAGE] load soft edges", flush=True)
+        soft_edges = read_dependency_edges(
+            args.soft_edges,
+            show_progress=not args.no_progress,
+            progress_desc="merge: read soft edges",
+        )
+        print(
+            f"[STAGE] merge hard={len(hard_edges)} soft={len(soft_edges)}",
+            flush=True,
+        )
+        merged = merge_dependency_edges(
+            hard_edges,
+            soft_edges,
+            max_weight=args.max_weight,
+            show_progress=not args.no_progress,
+        )
+        print(f"[STAGE] write merged edges count={len(merged)}", flush=True)
+        write_dependency_edges(
+            args.output,
+            merged,
+            show_progress=not args.no_progress,
+            progress_desc="write merged dependency edges",
+        )
+    except Exception as exc:
+        print(
+            f"[ERROR] stage=merge_dependency_edges "
+            f"error={type(exc).__name__}: {exc}",
+            file=sys.stderr,
+            flush=True,
+        )
+        raise
+    print(f"[DONE] hard_edges={len(hard_edges)}")
+    print(f"[DONE] soft_edges={len(soft_edges)}")
+    print(f"[DONE] merged_edges={len(merged)}")
+    print(f"[DONE] elapsed_seconds={time.monotonic() - started:.1f}")
+    print(f"[DONE] output={args.output}")
 
 
 def merge_dependency_edges(
     hard_edges: list[DependencyEdge],
     soft_edges: list[DependencyEdge],
     max_weight: float = 2.0,
+    show_progress: bool = False,
 ) -> list[DependencyEdge]:
     by_pair: OrderedDict[tuple[str, str], dict[str, Any]] = OrderedDict()
-    for edge in hard_edges:
+    for edge in _progress(hard_edges, "merge hard edges", show_progress):
         item = by_pair.setdefault(
             (edge.source_docid, edge.target_docid),
             _empty_item(edge.source_docid, edge.target_docid),
@@ -55,7 +105,7 @@ def merge_dependency_edges(
         item["hard_labels"].extend(_edge_labels(edge))
         item["hard_relations"].append(edge.relation)
 
-    for edge in soft_edges:
+    for edge in _progress(soft_edges, "merge soft edges", show_progress):
         item = by_pair.setdefault(
             (edge.source_docid, edge.target_docid),
             _empty_item(edge.source_docid, edge.target_docid),
@@ -68,7 +118,7 @@ def merge_dependency_edges(
             item["metadata"].setdefault(key, value)
 
     merged: list[DependencyEdge] = []
-    for item in by_pair.values():
+    for item in _progress(by_pair.values(), "materialize merged edges", show_progress):
         labels = _ordered_labels(item["hard_labels"], item["soft_labels"])
         weight = min(float(item["hard_weight"] + item["soft_weight"]), max_weight)
         metadata = dict(item["metadata"])
@@ -94,6 +144,17 @@ def merge_dependency_edges(
             )
         )
     return merged
+
+
+def _progress(values: Iterable, desc: str, show_progress: bool):
+    return tqdm(
+        values,
+        desc=desc,
+        unit="edge",
+        disable=not show_progress,
+        dynamic_ncols=True,
+        mininterval=1.0,
+    )
 
 
 def _empty_item(source_docid: str, target_docid: str) -> dict[str, Any]:

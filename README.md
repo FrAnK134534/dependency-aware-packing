@@ -57,6 +57,7 @@ It builds each window in three stages:
 The main comparison methods are:
 
 ```text
+random
 same_repo
 bm25
 semantic
@@ -130,10 +131,12 @@ The high-level order is:
 
 Training always uses packed JSONL files. DataSculpt follows the same rule:
 first generate DataSculpt packed windows, then train with the same QLoRA script.
-The `datasculpt_original` registry entry uses the bundled single-node DataSculpt
-port: BGE-M3 embedding, semantic clustering, and semantic-driven largest-fit
-allocation. It reads split documents directly and does not require dependency
-edges.
+The `datasculpt_original` registry entry implements paper Algorithms 1 and 2:
+tokenizer-bounded segmentation, BGE-M3 embedding, semantic-density initialization,
+FAISS-HNSW ISODATA clustering, and additive semantic-driven largest-fit allocation.
+It reads split documents directly and does not require dependency edges. Its
+fixed reference commit and unavoidable unpublished choices are documented in
+`baseline_methods/DATASCULPT_FIDELITY.md`.
 
 ## Documentation
 

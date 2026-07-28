@@ -40,13 +40,36 @@ def parse_args() -> argparse.Namespace:
 
 def main() -> None:
     args = parse_args()
+    if not args.documents.is_file():
+        raise FileNotFoundError(f"documents file does not exist: {args.documents}")
+    if not args.edges.is_file():
+        raise FileNotFoundError(f"edge file does not exist: {args.edges}")
+    print(
+        f"[START] stage=build_dependency_validation documents={args.documents} "
+        f"edges={args.edges}",
+        flush=True,
+    )
+    print(f"[STAGE] configure tokenizer={args.tokenizer}", flush=True)
     configure_tokenizer(
         args.tokenizer,
         local_files_only=args.tokenizer_local_files_only,
         trust_remote_code=args.tokenizer_trust_remote_code,
     )
-    documents = read_documents(args.documents)
-    edges = read_dependency_edges(args.edges)
+    print("[STAGE] load documents and edges", flush=True)
+    documents = read_documents(
+        args.documents,
+        show_progress=True,
+        progress_desc="dependency validation: read documents",
+    )
+    edges = read_dependency_edges(
+        args.edges,
+        show_progress=True,
+        progress_desc="dependency validation: read edges",
+    )
+    print(
+        f"[STAGE] build records documents={len(documents)} edges={len(edges)}",
+        flush=True,
+    )
     records = build_dependency_validation_records(
         documents,
         edges,
@@ -57,16 +80,27 @@ def main() -> None:
             max_source_tokens=args.max_source_tokens,
             max_target_tokens=args.max_target_tokens,
         ),
+        show_progress=True,
     )
+    print(f"[STAGE] write records={len(records)} output={args.output}", flush=True)
     write_jsonl(args.output, records)
     relation_counts = Counter(str(record["primary_relation"]) for record in records)
-    print(f"documents={len(documents)}")
-    print(f"edges={len(edges)}")
-    print(f"validation_records={len(records)}")
+    print(f"[DONE] documents={len(documents)}")
+    print(f"[DONE] edges={len(edges)}")
+    print(f"[DONE] validation_records={len(records)}")
     for relation, count in sorted(relation_counts.items()):
-        print(f"relation.{relation}={count}")
-    print(f"output={args.output}")
+        print(f"[DONE] relation.{relation}={count}")
+    print(f"[DONE] output={args.output}")
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except Exception as exc:
+        print(
+            f"[ERROR] stage=build_dependency_validation "
+            f"error={type(exc).__name__}: {exc}",
+            file=sys.stderr,
+            flush=True,
+        )
+        raise

@@ -73,9 +73,12 @@ Each line is one `Document`:
 readme, docs, example, or script. Check the dataset card and graph-quality
 report because repository path conventions are not perfectly standardized.
 
-The current local `repo_main` snapshot has 191 groups and 8,595 documents. It
-uses an effective cap of 50 documents per repository; rebuilding with cap 500
-creates a different dataset version.
+The formal server build combines the 232-repository base list with all 585
+entries in `python_large_repository_candidates.tsv`. The two lists are
+deduplicated, all repositories are downloaded, and at most 1000 documents are
+kept per repository. The two source-list hashes, Document JSONL, split groups,
+repository revisions, and exact Qwen token-count report define the dataset
+version.
 
 ## 3. Document JSONL to Split Documents
 
@@ -220,8 +223,8 @@ dependency_graph/generated_graphs/repo_main/splits/train_edges.jsonl
 Output:
 
 ```text
-packing_strategies/outputs/repo_main/train_8192_hard_soft/<method>_8192.jsonl
-packing_strategies/outputs/repo_main/train_8192_hard_soft/summary.csv
+packing_strategies/outputs/repo_main/train_<8192-or-16384>_hard_soft/<method>_<8192-or-16384>.jsonl
+packing_strategies/outputs/repo_main/train_<8192-or-16384>_hard_soft/summary.csv
 ```
 
 Each packed JSONL line is one causal-LM training window. The important fields
@@ -240,15 +243,17 @@ window selection. An edge file may be supplied later only for post-hoc
 structural metrics.
 
 `datasculpt_original` can be generated immediately after splitting without an
-edge file. Its single-node port performs BGE-M3 embedding, semantic clustering,
-and semantic-driven largest-fit allocation, then writes the same PackedSample
-JSONL schema as the other methods. Every sample records `datasculpt_source`,
-`datasculpt_execution`, and `datasculpt_embedding_backend`.
+edge file. It implements DataSculpt paper Algorithms 1 and 2 on one controlled
+server and writes the same PackedSample JSONL schema as the other methods.
+Every sample records paper/repository/commit provenance, execution mode,
+BGE-M3 backend, FAISS-HNSW backend, clustering thresholds, and allocation
+objective. The complete configuration and segment/drop/truncation accounting
+are in `datasculpt_work/run_report.json`.
 
 The current primary method output is:
 
 ```text
-dependency_aware_hard_gate_soft_fill_8192.jsonl
+dependency_aware_hard_gate_soft_fill_<8192-or-16384>.jsonl
 ```
 
 ## 8. Packed Windows to Training
@@ -263,8 +268,8 @@ training_server/scripts/train_causal_lm_qlora.py
 Input:
 
 ```text
-TRAIN_FILE=packed/train_8192_hard_soft/<method>_8192.jsonl
-VALIDATION_FILE=packed/validation_8192_hard_soft/<method>_8192.jsonl
+TRAIN_FILE=packed/train_<8192-or-16384>_hard_soft/<method>_<8192-or-16384>.jsonl
+VALIDATION_FILE=packed/validation_<8192-or-16384>_hard_soft/<method>_<8192-or-16384>.jsonl
 MODEL=Qwen/Qwen2.5-Coder-7B
 ```
 
@@ -276,6 +281,10 @@ training_server/outputs/<run_name>/
 
 Every method uses the same model, tokenizer, context length, batch settings,
 and token budget. Only the packed JSONL file changes.
+
+The active experiment runs two separate comparison blocks at 8192 and 16384
+tokens. Outputs, training manifests, and evaluation records from the two
+lengths must not overwrite or pool into one run.
 
 ## 9. Validation Records to Context Gain
 
@@ -306,3 +315,17 @@ evaluation/outputs/<run_name>_context_gain.jsonl
 Context gain checks whether adding the dependency source context lowers the
 model loss on the target document. It is a post-training evaluation signal, not
 a soft-dependency construction rule.
+
+## 10. Held-Out Code Tasks
+
+Scripts:
+
+```text
+evaluation/scripts/build_code_tasks.py
+evaluation/scripts/score_code_tasks.py
+```
+
+Inputs are test-only documents and test-only edges. Outputs are frozen 8K/16K
+task JSONL, per-candidate predictions, a summary CSV, and a manifest containing
+the task SHA-256. The implemented tasks are cross-file completion, dependency
+source retrieval, and code needle retrieval by insertion depth.

@@ -151,3 +151,31 @@ def test_build_soft_dependency_edges_workers_match_serial() -> None:
     parallel = [edge.to_json() for edge in build_soft_dependency_edges(docs, config, workers=2)]
 
     assert parallel == serial
+
+
+def test_build_soft_dependency_edges_reports_group_progress(capsys) -> None:
+    docs = [
+        Document(
+            "repo:docs/trainer.md",
+            "Trainer.fit optimizer training loop",
+            {
+                "repo": "repo",
+                "path": "docs/trainer.md",
+                "source_type": "api_doc",
+                "api_name": "Trainer.fit",
+            },
+        ),
+        Document(
+            "repo:examples/train.py",
+            "trainer = Trainer()\ntrainer.fit(dataset)",
+            {"repo": "repo", "path": "examples/train.py", "source_type": "example"},
+        ),
+    ]
+
+    build_soft_dependency_edges(
+        docs,
+        SoftDependencyConfig(min_soft_score=0.01, require_positive_channels=1),
+        show_progress=True,
+    )
+
+    assert "soft dependency groups" in capsys.readouterr().err

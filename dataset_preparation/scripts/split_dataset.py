@@ -5,14 +5,15 @@ import argparse
 import json
 import random
 import sys
+import time
 from pathlib import Path
+
+from tqdm.auto import tqdm
 
 ROOT = Path(__file__).resolve().parents[2]
 SRC = ROOT / "implementation" / "src"
 if str(SRC) not in sys.path:
     sys.path.insert(0, str(SRC))
-
-from dapacking.utils.io import read_documents, write_documents
 
 
 def parse_args() -> argparse.Namespace:
@@ -31,6 +32,7 @@ def parse_args() -> argparse.Namespace:
         help="Group key used for leakage-safe splitting. 'auto' prefers repo, then collection.",
     )
     parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument("--no-progress", action="store_true")
     return parser.parse_args()
 
 
@@ -40,8 +42,23 @@ def main() -> None:
     if abs(total_ratio - 1.0) > 1e-6:
         raise SystemExit("Split ratios must sum to 1.0.")
 
-    documents = read_documents(args.documents)
-    groups = sorted({_group_value(document, args.group_key) for document in documents})
+    if not args.documents.is_file():
+        raise SystemExit(f"[ERROR] documents file does not exist: {args.documents}")
+
+    started = time.monotonic()
+    print(
+        f"[START] stage=split_dataset input={args.documents} "
+        f"group_key={args.group_key} seed={args.seed}",
+        flush=True,
+    )
+    groups, document_count = scan_groups(
+        args.documents,
+        args.group_key,
+        show_progress=not args.no_progress,
+    )
+    groups = sorted(groups)
+    if not groups:
+        raise SystemExit("[ERROR] no groups were found in the Document JSONL")
     rng = random.Random(args.seed)
     rng.shuffle(groups)
 
@@ -59,15 +76,14 @@ def main() -> None:
         "test": set(groups[validation_end:]),
     }
 
-    args.output_dir.mkdir(parents=True, exist_ok=True)
-    for split, group_set in split_groups.items():
-        split_documents = [
-            document
-            for document in documents
-            if _group_value(document, args.group_key) in group_set
-        ]
-        write_documents(args.output_dir / f"{split}_docs.jsonl", split_documents)
-        print(f"{split}_groups={len(group_set)} {split}_documents={len(split_documents)}")
+    split_counts = write_split_files(
+        args.documents,
+        args.output_dir,
+        split_groups,
+        args.group_key,
+        document_count=document_count,
+        show_progress=not args.no_progress,
+    )
 
     split_group_record = {
         split: sorted(group_set) for split, group_set in split_groups.items()
@@ -76,6 +92,129 @@ def main() -> None:
         json.dumps(split_group_record, ensure_ascii=False, indent=2) + "\n",
         encoding="utf-8",
     )
+    for split, group_set in split_groups.items():
+        print(
+            f"[DONE] {split}_groups={len(group_set)} "
+            f"{split}_documents={split_counts[split]}"
+        )
+    print(f"[DONE] documents={document_count}")
+    print(f"[DONE] elapsed_seconds={time.monotonic() - started:.1f}")
+    print(f"[DONE] output_dir={args.output_dir}")
+
+
+def scan_groups(
+    documents_path: Path,
+    group_key: str,
+    *,
+    show_progress: bool,
+) -> tuple[set[str], int]:
+    groups: set[str] = set()
+    document_count = 0
+    with documents_path.open("r", encoding="utf-8") as handle:
+        for line_number, line in enumerate(
+            tqdm(
+                handle,
+                desc="scan dataset groups",
+                unit="doc",
+                disable=not show_progress,
+                dynamic_ncols=True,
+                mininterval=1.0,
+            ),
+            start=1,
+        ):
+            if not line.strip():
+                continue
+            record = _parse_record(line, documents_path, line_number)
+            groups.add(_group_value_from_record(record, group_key))
+            document_count += 1
+    return groups, document_count
+
+
+def write_split_files(
+    documents_path: Path,
+    output_dir: Path,
+    split_groups: dict[str, set[str]],
+    group_key: str,
+    *,
+    document_count: int,
+    show_progress: bool,
+) -> dict[str, int]:
+    output_dir.mkdir(parents=True, exist_ok=True)
+    group_to_split = {
+        group: split for split, groups in split_groups.items() for group in groups
+    }
+    temporary_paths = {
+        split: output_dir / f".{split}_docs.jsonl.tmp" for split in split_groups
+    }
+    final_paths = {
+        split: output_dir / f"{split}_docs.jsonl" for split in split_groups
+    }
+    counts = {split: 0 for split in split_groups}
+    handles = {}
+    try:
+        handles = {
+            split: path.open("w", encoding="utf-8")
+            for split, path in temporary_paths.items()
+        }
+        with documents_path.open("r", encoding="utf-8") as source:
+            for line_number, line in enumerate(
+                tqdm(
+                    source,
+                    total=document_count,
+                    desc="write dataset splits",
+                    unit="doc",
+                    disable=not show_progress,
+                    dynamic_ncols=True,
+                    mininterval=1.0,
+                ),
+                start=1,
+            ):
+                if not line.strip():
+                    continue
+                record = _parse_record(line, documents_path, line_number)
+                group = _group_value_from_record(record, group_key)
+                split = group_to_split.get(group)
+                if split is None:
+                    raise ValueError(f"Group was not assigned to a split: {group}")
+                handles[split].write(line if line.endswith("\n") else line + "\n")
+                counts[split] += 1
+    except Exception:
+        for handle in handles.values():
+            handle.close()
+        for path in temporary_paths.values():
+            path.unlink(missing_ok=True)
+        raise
+    else:
+        for handle in handles.values():
+            handle.close()
+        for split, temporary_path in temporary_paths.items():
+            temporary_path.replace(final_paths[split])
+    return counts
+
+
+def _parse_record(line: str, path: Path, line_number: int) -> dict:
+    try:
+        return json.loads(line)
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"Invalid JSON in {path} at line {line_number}") from exc
+
+
+def _group_value_from_record(record: dict, group_key: str) -> str:
+    metadata = dict(record.get("metadata", {}))
+    docid = str(record.get("docid", ""))
+    if group_key == "repo":
+        return str(metadata.get("repo") or "__missing_repo__")
+    if group_key == "collection":
+        return str(metadata.get("collection") or "__missing_collection__")
+    if group_key == "document_id":
+        return str(metadata.get("document_id") or docid)
+    return str(
+        metadata.get("repo")
+        or metadata.get("collection")
+        or metadata.get("document_id")
+        or "__unknown__"
+    )
+
 
 def _group_value(document, group_key: str) -> str:
     if group_key == "repo":
@@ -122,4 +261,15 @@ def _split_counts(
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except SystemExit:
+        raise
+    except Exception as exc:
+        print(
+            f"[ERROR] stage=split_dataset "
+            f"error={type(exc).__name__}: {exc}",
+            file=sys.stderr,
+            flush=True,
+        )
+        raise

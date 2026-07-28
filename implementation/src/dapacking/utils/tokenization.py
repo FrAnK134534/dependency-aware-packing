@@ -76,3 +76,54 @@ def truncate_to_tokens(text: str, max_tokens: int) -> tuple[str, int]:
     if len(tokens) <= max_tokens:
         return text, 0
     return " ".join(tokens[:max_tokens]), len(tokens) - max_tokens
+
+
+def truncate_to_tokens_from_end(text: str, max_tokens: int) -> tuple[str, int]:
+    """Keep the most recent tokens while respecting a model context budget."""
+
+    if max_tokens < 0:
+        raise ValueError("max_tokens must be non-negative")
+    if _MODEL_TOKENIZER is not None:
+        token_ids = _MODEL_TOKENIZER.encode(text, add_special_tokens=False)
+        if len(token_ids) <= max_tokens:
+            return text, 0
+        kept = token_ids[-max_tokens:] if max_tokens else []
+        return _MODEL_TOKENIZER.decode(kept), len(token_ids) - max_tokens
+
+    tokens = TOKEN_PATTERN.findall(text)
+    if len(tokens) <= max_tokens:
+        return text, 0
+    kept = tokens[-max_tokens:] if max_tokens else []
+    return " ".join(kept), len(tokens) - max_tokens
+
+
+def split_to_token_chunks(text: str, max_tokens: int) -> list[str]:
+    """Split text without discarding tail tokens.
+
+    DataSculpt embeds and clusters context-length-bounded document segments,
+    rather than truncating every source document to its first segment. The
+    active model tokenizer is used when configured so packing and training see
+    the same token boundaries.
+    """
+
+    if max_tokens <= 0:
+        raise ValueError("max_tokens must be positive")
+
+    if _MODEL_TOKENIZER is not None:
+        token_ids = _MODEL_TOKENIZER.encode(text, add_special_tokens=False)
+        if not token_ids:
+            return [""]
+        return [
+            _MODEL_TOKENIZER.decode(token_ids[start : start + max_tokens])
+            for start in range(0, len(token_ids), max_tokens)
+        ]
+
+    tokens = TOKEN_PATTERN.findall(text)
+    if not tokens:
+        return [""]
+    if len(tokens) <= max_tokens:
+        return [text]
+    return [
+        " ".join(tokens[start : start + max_tokens])
+        for start in range(0, len(tokens), max_tokens)
+    ]

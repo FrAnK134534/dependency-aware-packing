@@ -26,7 +26,8 @@ tokenizer = [
 ]
 datasculpt = [
   "numpy>=1.24",
-  "FlagEmbedding>=1.2,<2"
+  "FlagEmbedding>=1.2,<2",
+  "faiss-cpu>=1.8,<2"
 ]
 collectors = [
   "beautifulsoup4>=4.12",

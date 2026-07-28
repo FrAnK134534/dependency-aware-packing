@@ -4,6 +4,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from tqdm.auto import tqdm
+
 from dapacking.graph.dependency import SOFT_DEPENDENCY_LABELS, has_strong_dependency
 from dapacking.graph.edges import DependencyEdge, read_dependency_edges
 from dapacking.utils.io import read_jsonl
@@ -80,16 +82,39 @@ class PackingSummary:
         }
 
 
-def summarize_packed_file(path: str | Path, edges_path: str | Path | None = None) -> PackingSummary:
-    records = read_jsonl(path)
+def summarize_packed_file(
+    path: str | Path,
+    edges_path: str | Path | None = None,
+    *,
+    show_progress: bool = False,
+    progress_desc: str = "summarize packed windows",
+) -> PackingSummary:
+    records = read_jsonl(
+        path,
+        show_progress=show_progress,
+        progress_desc=f"{progress_desc}: read windows",
+    )
     if not records:
         return PackingSummary(str(path), "unknown", 0, 0, 0.0, 0.0, 0.0, 0.0, 0.0)
 
     stats = [record.get("stats", {}) for record in records]
     method = str(records[0].get("method", "unknown"))
     total_tokens = sum(int(item.get("tokens", 0)) for item in stats)
-    edges = read_dependency_edges(edges_path) if edges_path else []
-    edge_metrics = _edge_metrics(records, edges)
+    edges = (
+        read_dependency_edges(
+            edges_path,
+            show_progress=show_progress,
+            progress_desc=f"{progress_desc}: read edges",
+        )
+        if edges_path
+        else []
+    )
+    edge_metrics = _edge_metrics(
+        records,
+        edges,
+        show_progress=show_progress,
+        progress_desc=progress_desc,
+    )
 
     return PackingSummary(
         path=str(path),
@@ -130,7 +155,13 @@ def _average(values: Any) -> float:
     return sum(numeric_values) / max(len(numeric_values), 1)
 
 
-def _edge_metrics(records: list[dict], edges: list[DependencyEdge]) -> dict[str, float]:
+def _edge_metrics(
+    records: list[dict],
+    edges: list[DependencyEdge],
+    *,
+    show_progress: bool = False,
+    progress_desc: str = "summarize packed windows",
+) -> dict[str, float]:
     if not edges:
         return {
             "avg_order_dependency": 0.0,
@@ -153,7 +184,12 @@ def _edge_metrics(records: list[dict], edges: list[DependencyEdge]) -> dict[str,
             "weighted_hard_soft_edge_coverage": 0.0,
         }
 
-    all_metrics = _edge_subset_metrics(records, edges)
+    all_metrics = _edge_subset_metrics(
+        records,
+        edges,
+        show_progress=show_progress,
+        progress_desc=f"{progress_desc}: all edges",
+    )
     strong_edges = [edge for edge in edges if has_strong_dependency(_edge_labels(edge))]
     hard_edges = [edge for edge in edges if _has_hard_dependency(edge)]
     soft_edges = [edge for edge in edges if _has_soft_dependency(edge)]
@@ -161,11 +197,36 @@ def _edge_metrics(records: list[dict], edges: list[DependencyEdge]) -> dict[str,
         edge for edge in edges if not _has_hard_dependency(edge) and not _has_soft_dependency(edge)
     ]
     hard_soft_edges = [edge for edge in edges if _has_hard_dependency(edge) or _has_soft_dependency(edge)]
-    strong_metrics = _edge_subset_metrics(records, strong_edges)
-    weak_metrics = _edge_subset_metrics(records, weak_edges)
-    hard_metrics = _edge_subset_metrics(records, hard_edges)
-    soft_metrics = _edge_subset_metrics(records, soft_edges)
-    hard_soft_metrics = _edge_subset_metrics(records, hard_soft_edges)
+    strong_metrics = _edge_subset_metrics(
+        records,
+        strong_edges,
+        show_progress=show_progress,
+        progress_desc=f"{progress_desc}: strong edges",
+    )
+    weak_metrics = _edge_subset_metrics(
+        records,
+        weak_edges,
+        show_progress=show_progress,
+        progress_desc=f"{progress_desc}: weak edges",
+    )
+    hard_metrics = _edge_subset_metrics(
+        records,
+        hard_edges,
+        show_progress=show_progress,
+        progress_desc=f"{progress_desc}: hard edges",
+    )
+    soft_metrics = _edge_subset_metrics(
+        records,
+        soft_edges,
+        show_progress=show_progress,
+        progress_desc=f"{progress_desc}: soft edges",
+    )
+    hard_soft_metrics = _edge_subset_metrics(
+        records,
+        hard_soft_edges,
+        show_progress=show_progress,
+        progress_desc=f"{progress_desc}: hard+soft edges",
+    )
 
     return {
         "avg_order_dependency": all_metrics["avg_order_dependency"],
@@ -189,7 +250,13 @@ def _edge_metrics(records: list[dict], edges: list[DependencyEdge]) -> dict[str,
     }
 
 
-def _edge_subset_metrics(records: list[dict], edges: list[DependencyEdge]) -> dict[str, float]:
+def _edge_subset_metrics(
+    records: list[dict],
+    edges: list[DependencyEdge],
+    *,
+    show_progress: bool = False,
+    progress_desc: str = "edge metrics",
+) -> dict[str, float]:
     if not edges:
         return {
             "avg_order_dependency": 0.0,
@@ -202,7 +269,15 @@ def _edge_subset_metrics(records: list[dict], edges: list[DependencyEdge]) -> di
     covered: set[tuple[str, str]] = set()
     order_scores: list[float] = []
 
-    for record in records:
+    for record in tqdm(
+        records,
+        desc=progress_desc,
+        unit="window",
+        disable=not show_progress,
+        dynamic_ncols=True,
+        mininterval=1.0,
+        leave=False,
+    ):
         docids = [str(docid) for docid in record.get("docids", [])]
 
         if len(docids) < 2:

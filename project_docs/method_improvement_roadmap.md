@@ -19,7 +19,7 @@ server commands.
 | Main packing | Implemented | Hard fill, soft fill, token-fit, dependency ordering |
 | Selective packing | Implemented | Dependency thresholds and redundancy filtering |
 | Order ablations | Implemented | Same selected documents with random/reverse order |
-| DataSculpt single-node port | Implemented, server validation pending | Document-to-window flow, BGE-M3 embedding, semantic clustering, greedy allocation, caching, and packed JSONL export are implemented; the formal BGE-M3 run still needs validation on the 8-GPU server |
+| DataSculpt paper-faithful baseline | Implemented, 8-GPU validation pending | Algorithms 1/2, Equations (6)(7), BGE-M3, FAISS HNSW, deterministic provenance, caching, and packed JSONL export are implemented; unpublished paper parameters are fixed and disclosed, while the formal server run remains pending |
 | Target-tokenizer formal freeze | Not completed | Must rerun with `Qwen/Qwen2.5-Coder-7B` |
 | 8-GPU training and downstream results | Not completed | Requires server execution |
 
@@ -40,10 +40,10 @@ The current source list selects repositories but does not pin immutable commits.
 
 ### 2.2 Decide and record the dataset cap
 
-The current local `repo_main` has 8,595 documents and visibly uses a cap near
-50 documents per repository. The server example uses 500. Choose one formal
-version, record `max_docs_per_repo`, and do not compare methods built from
-different caps.
+The formal server build combines all entries from the 232-repository base list
+and the 585-repository extension list with `max_docs_per_repo=1000`. Record both
+source-list hashes, repository revisions, exact Qwen token count, and generated
+dataset hash. Do not compare methods built from different caps or source lists.
 
 ### 2.3 Correct repository proximity leakage into the soft gate
 
@@ -170,6 +170,7 @@ exists. The first formal version should keep rule weights transparent.
 Minimum training methods:
 
 ```text
+random
 same_repo
 semantic
 datasculpt_original

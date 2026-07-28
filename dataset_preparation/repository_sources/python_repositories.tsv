@@ -190,3 +190,48 @@ automat https://github.com/glyph/automat.git
 constantly https://github.com/twisted/constantly.git
 incremental https://github.com/twisted/incremental.git
 service-identity https://github.com/pyca/service-identity.git
+
+# Large-repository expansion verified by GitHub recursive-tree file counts.
+cpython https://github.com/python/cpython.git
+numpy https://github.com/numpy/numpy.git
+pandas https://github.com/pandas-dev/pandas.git
+scipy https://github.com/scipy/scipy.git
+pytorch https://github.com/pytorch/pytorch.git
+tensorflow https://github.com/tensorflow/tensorflow.git
+ansible https://github.com/ansible/ansible.git
+airflow https://github.com/apache/airflow.git
+home-assistant https://github.com/home-assistant/core.git
+ray https://github.com/ray-project/ray.git
+mlflow https://github.com/mlflow/mlflow.git
+prefect https://github.com/PrefectHQ/prefect.git
+dagster https://github.com/dagster-io/dagster.git
+langchain https://github.com/langchain-ai/langchain.git
+llama-index https://github.com/run-llama/llama_index.git
+vllm https://github.com/vllm-project/vllm.git
+pytorch-lightning https://github.com/Lightning-AI/pytorch-lightning.git
+apache-beam https://github.com/apache/beam.git
+nova https://github.com/openstack/nova.git
+neutron https://github.com/openstack/neutron.git
+cinder https://github.com/openstack/cinder.git
+keystone https://github.com/openstack/keystone.git
+salt https://github.com/saltstack/salt.git
+odoo https://github.com/odoo/odoo.git
+napari https://github.com/napari/napari.git
+spyder https://github.com/spyder-ide/spyder.git
+toga https://github.com/beeware/toga.git
+keras https://github.com/keras-team/keras.git
+
+# Additional near-cap repositories pre-screened by GitHub recursive-tree counts.
+sentry https://github.com/getsentry/sentry.git
+superset https://github.com/apache/superset.git
+galaxy https://github.com/galaxyproject/galaxy.git
+erpnext https://github.com/frappe/erpnext.git
+calibre https://github.com/kovidgoyal/calibre.git
+frappe https://github.com/frappe/frappe.git
+localstack https://github.com/localstack/localstack.git
+pants https://github.com/pantsbuild/pants.git
+ironic https://github.com/openstack/ironic.git
+mmdetection https://github.com/open-mmlab/mmdetection.git
+awx https://github.com/ansible/awx.git
+heat https://github.com/openstack/heat.git
+swift https://github.com/openstack/swift.git

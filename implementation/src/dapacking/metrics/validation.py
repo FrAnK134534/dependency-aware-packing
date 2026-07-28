@@ -4,6 +4,8 @@ import random
 from collections import defaultdict
 from dataclasses import dataclass
 
+from tqdm.auto import tqdm
+
 from dapacking.graph.dependency import WEAK_DEPENDENCY_LABELS, has_strong_dependency
 from dapacking.data.documents import Document
 from dapacking.graph.edges import DependencyEdge
@@ -31,12 +33,22 @@ def build_dependency_validation_records(
     documents: list[Document],
     edges: list[DependencyEdge],
     config: DependencyValidationConfig | None = None,
+    *,
+    show_progress: bool = False,
 ) -> list[dict[str, object]]:
     config = config or DependencyValidationConfig()
     document_by_id = {document.docid: document for document in documents}
     grouped_edges: dict[str, list[DependencyEdge]] = defaultdict(list)
 
-    for edge in edges:
+    for edge in tqdm(
+        edges,
+        desc="dependency validation: filter edges",
+        unit="edge",
+        disable=not show_progress,
+        dynamic_ncols=True,
+        mininterval=1.0,
+        leave=False,
+    ):
         if edge.source_docid not in document_by_id or edge.target_docid not in document_by_id:
             continue
         labels = _edge_labels(edge)
@@ -46,15 +58,26 @@ def build_dependency_validation_records(
 
     rng = random.Random(config.seed)
     records: list[dict[str, object]] = []
+    selected_edges: list[DependencyEdge] = []
     for relation in sorted(grouped_edges):
         relation_edges = list(grouped_edges[relation])
         rng.shuffle(relation_edges)
         if config.max_examples_per_relation > 0:
             relation_edges = relation_edges[: config.max_examples_per_relation]
-        for edge in relation_edges:
-            source = document_by_id[edge.source_docid]
-            target = document_by_id[edge.target_docid]
-            records.append(_make_validation_record(len(records), edge, source, target, config))
+        selected_edges.extend(relation_edges)
+
+    for edge in tqdm(
+        selected_edges,
+        desc="dependency validation: build records",
+        unit="pair",
+        disable=not show_progress,
+        dynamic_ncols=True,
+        mininterval=1.0,
+        leave=False,
+    ):
+        source = document_by_id[edge.source_docid]
+        target = document_by_id[edge.target_docid]
+        records.append(_make_validation_record(len(records), edge, source, target, config))
 
     return records
 
@@ -63,30 +86,34 @@ def build_control_validation_records(
     documents: list[Document],
     edges: list[DependencyEdge],
     config: ControlValidationConfig | None = None,
+    *,
+    show_progress: bool = False,
 ) -> list[dict[str, object]]:
     config = config or ControlValidationConfig()
     rng = random.Random(config.seed)
     edge_pairs = _edge_pair_set(edges)
+    grouped_documents: dict[str, list[Document]] = defaultdict(list)
+    eligible_documents: list[Document] = []
+    for document in documents:
+        group = _document_group(document)
+        if not group:
+            continue
+        grouped_documents[group].append(document)
+        eligible_documents.append(document)
 
-    same_group_pairs = [
-        (source, target)
-        for source in documents
-        for target in documents
-        if source.docid != target.docid
-        and _document_group(source)
-        and _document_group(source) == _document_group(target)
-        and (source.docid, target.docid) not in edge_pairs
-        and (target.docid, source.docid) not in edge_pairs
-    ]
-    cross_group_pairs = [
-        (source, target)
-        for source in documents
-        for target in documents
-        if source.docid != target.docid
-        and _document_group(source)
-        and _document_group(target)
-        and _document_group(source) != _document_group(target)
-    ]
+    same_group_pairs = _sample_same_group_non_edges(
+        grouped_documents,
+        edge_pairs,
+        config.max_examples_per_control,
+        rng,
+        show_progress,
+    )
+    cross_group_pairs = _sample_cross_group_pairs(
+        eligible_documents,
+        config.max_examples_per_control,
+        rng,
+        show_progress,
+    )
 
     records: list[dict[str, object]] = []
     records.extend(
@@ -108,6 +135,100 @@ def build_control_validation_records(
         )
     )
     return records
+
+
+def _sample_same_group_non_edges(
+    grouped_documents: dict[str, list[Document]],
+    edge_pairs: set[tuple[str, str]],
+    limit: int,
+    rng: random.Random,
+    show_progress: bool,
+) -> list[tuple[Document, Document]]:
+    groups = [group for group in grouped_documents.values() if len(group) >= 2]
+    if limit <= 0:
+        return [
+            (source, target)
+            for group in groups
+            for source in group
+            for target in group
+            if source.docid != target.docid
+            and (source.docid, target.docid) not in edge_pairs
+            and (target.docid, source.docid) not in edge_pairs
+        ]
+    if not groups:
+        return []
+
+    weights = [len(group) * (len(group) - 1) for group in groups]
+    sampled: list[tuple[Document, Document]] = []
+    seen: set[tuple[str, str]] = set()
+    max_attempts = max(1000, limit * 100)
+    with tqdm(
+        total=limit,
+        desc="context-gain controls: same-group non-edges",
+        unit="pair",
+        disable=not show_progress,
+        dynamic_ncols=True,
+        mininterval=1.0,
+        leave=False,
+    ) as progress:
+        for _ in range(max_attempts):
+            group = rng.choices(groups, weights=weights, k=1)[0]
+            source, target = rng.sample(group, 2)
+            pair = (source.docid, target.docid)
+            if pair in seen:
+                continue
+            if pair in edge_pairs or (pair[1], pair[0]) in edge_pairs:
+                continue
+            seen.add(pair)
+            sampled.append((source, target))
+            progress.update()
+            if len(sampled) >= limit:
+                break
+    return sampled
+
+
+def _sample_cross_group_pairs(
+    documents: list[Document],
+    limit: int,
+    rng: random.Random,
+    show_progress: bool,
+) -> list[tuple[Document, Document]]:
+    if limit <= 0:
+        return [
+            (source, target)
+            for source in documents
+            for target in documents
+            if source.docid != target.docid
+            and _document_group(source) != _document_group(target)
+        ]
+    if len({_document_group(document) for document in documents}) < 2:
+        return []
+
+    sampled: list[tuple[Document, Document]] = []
+    seen: set[tuple[str, str]] = set()
+    max_attempts = max(1000, limit * 100)
+    with tqdm(
+        total=limit,
+        desc="context-gain controls: cross-group pairs",
+        unit="pair",
+        disable=not show_progress,
+        dynamic_ncols=True,
+        mininterval=1.0,
+        leave=False,
+    ) as progress:
+        for _ in range(max_attempts):
+            source, target = rng.sample(documents, 2)
+            if _document_group(source) == _document_group(target):
+                continue
+            pair = (source.docid, target.docid)
+            if pair in seen:
+                continue
+            seen.add(pair)
+            sampled.append((source, target))
+            progress.update()
+            if len(sampled) >= limit:
+                break
+    return sampled
 
 
 def _make_validation_record(

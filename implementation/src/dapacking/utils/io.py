@@ -4,13 +4,28 @@ import json
 from pathlib import Path
 from typing import Iterable
 
+from tqdm.auto import tqdm
+
 from dapacking.data.documents import Document, PackedSample
 
 
-def read_jsonl(path: str | Path) -> list[dict]:
+def read_jsonl(
+    path: str | Path,
+    *,
+    show_progress: bool = False,
+    progress_desc: str = "read JSONL",
+) -> list[dict]:
     records: list[dict] = []
     with Path(path).open("r", encoding="utf-8") as handle:
-        for line_no, line in enumerate(handle, start=1):
+        lines = tqdm(
+            handle,
+            desc=progress_desc,
+            unit="line",
+            disable=not show_progress,
+            dynamic_ncols=True,
+            mininterval=1.0,
+        )
+        for line_no, line in enumerate(lines, start=1):
             line = line.strip()
             if not line:
                 continue
@@ -21,9 +36,18 @@ def read_jsonl(path: str | Path) -> list[dict]:
     return records
 
 
-def read_documents(path: str | Path) -> list[Document]:
+def read_documents(
+    path: str | Path,
+    *,
+    show_progress: bool = False,
+    progress_desc: str = "read documents",
+) -> list[Document]:
     documents: list[Document] = []
-    for record in read_jsonl(path):
+    for record in read_jsonl(
+        path,
+        show_progress=show_progress,
+        progress_desc=progress_desc,
+    ):
         documents.append(
             Document(
                 docid=str(record["docid"]),

@@ -21,8 +21,11 @@ test_graph_quality.py       Dependency graph quality reporting.
 test_pipeline_io_docs.py    Pipeline IO guide coverage.
 test_validation.py          Dependency-sensitive validation records.
 test_context_gain_summary.py Robust context-gain aggregation and controls.
+test_model_loss.py          Common-test input and token-weighted loss aggregation.
+test_code_tasks.py          Code-task construction, metrics, and summaries.
 test_collectors.py          External document collectors.
-test_datasculpt_baseline.py DataSculpt adapter behavior.
+test_datasculpt_baseline.py DataSculpt equations, segmentation, Algorithm 2 score,
+and single-node/matrix entrypoint behavior.
 test_tokenization.py        Simple/HF tokenizer policy.
 ```
 

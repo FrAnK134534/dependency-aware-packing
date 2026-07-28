@@ -18,7 +18,7 @@ packing_method:
 packed_train_file:
 packed_validation_file:
 max_context_tokens:
-max_docs_per_repo:
+max_docs_per_repo: 1000
 tokenizer:
 train_documents:
 validation_documents:
@@ -43,6 +43,7 @@ dependency_validation_path:
 建议主实验方法：
 
 ```text
+random
 same_repo
 semantic
 datasculpt_original
@@ -51,9 +52,10 @@ dependency_aware_hard_gate_soft_fill
 dependency_aware_selective_hard_gate_soft_fill
 ```
 
-DataSculpt 使用单节点本地端口，从 split documents 生成窗口，不读取 edges。
-正式运行必须使用 `BAAI/bge-m3`，并记录 packed JSONL 中的
-`datasculpt_embedding_backend`、`datasculpt_execution` 和运行报告路径。
+DataSculpt 使用论文 Algorithms 1、2 的受控单节点实现，从 split documents
+生成窗口，不读取 edges。正式运行必须核对固定参考 commit、`BAAI/bge-m3`、
+`faiss_hnsw`、`paper_additive`、`controlled_single_node`，并保存
+`run_report.json`。
 
 ## 2. 模型与 Tokenizer
 
@@ -63,7 +65,7 @@ DataSculpt 使用单节点本地端口，从 split documents 生成窗口，不�
 base_model_name_or_path:
 model_revision_or_commit:
 tokenizer_name_or_path:
-context_length: 8192
+context_length: 8192 or 16384
 precision:
 gradient_checkpointing:
 ```
@@ -73,7 +75,7 @@ gradient_checkpointing:
 - 相同基础模型和 revision；
 - 相同 tokenizer；
 - 相同 special token 和 padding 方式；
-- 相同 context length；
+- 同一比较块使用相同 context length；8K 与 16K 分开汇总；
 - 相同精度与量化方式。
 
 ## 3. LoRA / QLoRA
@@ -113,7 +115,8 @@ seed:
 控制要求：
 
 - 使用相同 active-token budget，而不仅是相同 step；
-- 使用相同 global batch size；
+- 同一 context length 内使用相同 global sequence batch；
+- 8K/16K 跨长度比较时尽量对齐 maximum tokens/update，并记录实际 active tokens/update；
 - 使用相同 optimizer、学习率和 scheduler；
 - 使用相同验证、保存和日志间隔；
 - 主实验固定 seed，top 方法再增加第二个 seed。
@@ -121,7 +124,7 @@ seed:
 当前 `run_7b_8k_qlora.sh` 默认值是正式配置：
 
 ```text
-TARGET_ACTIVE_TOKENS=100000000
+TARGET_ACTIVE_TOKENS=1000000000
 MAX_STEPS=空
 MAX_TRAIN_SAMPLES=空
 MAX_VALIDATION_SAMPLES=空
@@ -179,7 +182,11 @@ long_context_validation_loss
 dependency_sensitive_context_gain
 same_group_non_edge_context_gain
 random_cross_group_context_gain
-cross_file_completion_or_RepoBench
+cross_file_completion_exact_match
+cross_file_completion_edit_similarity
+cross_file_completion_identifier_f1
+dependency_retrieval_exact_match
+code_needle_accuracy_by_depth
 ```
 
 所有模型使用相同验证记录、prompt、解码参数和 checkpoint 选择规则。
@@ -195,7 +202,7 @@ cross_file_completion_or_RepoBench
 示例：
 
 ```text
-2026-07-20_qwen2.5coder7b_8k_hard_gate_soft_fill_100m_seed42
+2026-07-20_qwen2.5coder7b_8k_hard_gate_soft_fill_1b_seed42
 ```
 
 输出目录至少保存：
@@ -220,5 +227,5 @@ final adapter
 - summary 的 utilization 和 redundancy 合理；
 - dependency 方法的 graph quality 已检查；
 - baseline 与主方法使用相同 active-token budget；
-- 至少完成一次 20-step 8 卡 smoke；
+- 8K 与 16K 分别至少完成一次 20-step 8 卡 smoke；
 - 第一轮正式运行包含 baseline，而不是只运行提出的方法。

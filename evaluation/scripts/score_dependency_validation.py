@@ -3,7 +3,11 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
+import time
 from pathlib import Path
+
+from tqdm.auto import tqdm
 
 
 def parse_args() -> argparse.Namespace:
@@ -24,6 +28,17 @@ def parse_args() -> argparse.Namespace:
 
 def main() -> None:
     args = parse_args()
+    started = time.monotonic()
+    if not args.input.is_file():
+        raise FileNotFoundError(f"evaluation input does not exist: {args.input}")
+    input_records = _read_jsonl(args.input)
+    if not input_records:
+        raise ValueError(f"evaluation input contains no records: {args.input}")
+    print(
+        f"[START] stage=score_context_gain records={len(input_records)} "
+        f"model={args.model} adapter={args.adapter or 'none'}",
+        flush=True,
+    )
 
     import torch
     from transformers import AutoModelForCausalLM, AutoTokenizer
@@ -52,7 +67,13 @@ def main() -> None:
 
     rows = []
     with torch.no_grad():
-        for record in _read_jsonl(args.input):
+        for record in tqdm(
+            input_records,
+            desc="score context gain",
+            unit="pair",
+            dynamic_ncols=True,
+            mininterval=1.0,
+        ):
             loss_without, tokens_without = _target_loss(
                 model,
                 tokenizer,
@@ -86,10 +107,11 @@ def main() -> None:
     gains = [float(row["context_gain"]) for row in rows]
     mean_gain = sum(gains) / max(len(gains), 1)
     positive_rate = sum(1 for gain in gains if gain > 0) / max(len(gains), 1)
-    print(f"records={len(rows)}")
-    print(f"mean_context_gain={mean_gain:.6f}")
-    print(f"positive_context_gain_rate={positive_rate:.6f}")
-    print(f"output={args.output}")
+    print(f"[DONE] records={len(rows)}")
+    print(f"[DONE] mean_context_gain={mean_gain:.6f}")
+    print(f"[DONE] positive_context_gain_rate={positive_rate:.6f}")
+    print(f"[DONE] elapsed_seconds={time.monotonic() - started:.1f}")
+    print(f"[DONE] output={args.output}")
 
 
 def _target_loss(
@@ -135,4 +157,13 @@ def _write_jsonl(path: Path, records: list[dict]) -> None:
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except Exception as exc:
+        print(
+            f"[ERROR] stage=score_context_gain "
+            f"error={type(exc).__name__}: {exc}",
+            file=sys.stderr,
+            flush=True,
+        )
+        raise
