@@ -223,27 +223,7 @@ def _segment_documents(
                 content=chunk,
                 metadata=metadata,
             )
-            if document_window_tokens(segment) > config.max_tokens:
-                # A segment id can tokenize slightly differently from the
-                # representative id. Preserve all remaining source tokens by
-                # splitting this rare boundary case again.
-                exact_wrapper = count_tokens(
-                    format_document_for_window(Document(segment.docid, "", metadata))
-                )
-                exact_budget = max(config.max_tokens - exact_wrapper, 1)
-                subchunks = split_to_token_chunks(chunk, exact_budget)
-                for sub_index, subchunk in enumerate(subchunks):
-                    sub_metadata = dict(metadata)
-                    sub_metadata["datasculpt_subsegment_index"] = sub_index
-                    segments.append(
-                        Document(
-                            docid=f"{segment.docid}.{sub_index:03d}",
-                            content=subchunk,
-                            metadata=sub_metadata,
-                        )
-                    )
-            else:
-                segments.append(segment)
+            segments.extend(_fit_segment_to_context(segment, config.max_tokens))
 
     segmented_tokens = sum(count_tokens(segment.content) for segment in segments)
     for segment in segments:
@@ -261,6 +241,85 @@ def _segment_documents(
         "segmented_content_tokens": segmented_tokens,
         "discarded_content_tokens": max(source_tokens - segmented_tokens, 0),
     }
+
+
+def _fit_segment_to_context(
+    segment: Document,
+    max_tokens: int,
+    *,
+    depth: int = 0,
+    root_docid: str | None = None,
+    subsegment_counter: list[int] | None = None,
+) -> list[Document]:
+    """Split a segment until its final wrapped representation fits.
+
+    Subsegment suffixes can add tokenizer tokens to the document wrapper. Each
+    child is therefore validated with its final docid and split again when
+    necessary instead of assuming the parent wrapper budget still applies.
+    """
+
+    wrapped_tokens = document_window_tokens(segment)
+    if wrapped_tokens <= max_tokens:
+        return [segment]
+
+    empty_segment = Document(segment.docid, "", segment.metadata)
+    wrapper_tokens = document_window_tokens(empty_segment)
+    content_tokens = count_tokens(segment.content)
+    if wrapper_tokens >= max_tokens or content_tokens <= 1:
+        raise RuntimeError(
+            "DataSculpt cannot preserve this segment within the context budget: "
+            f"docid={segment.docid}, wrapper_tokens={wrapper_tokens}, "
+            f"content_tokens={content_tokens}, max_tokens={max_tokens}"
+        )
+
+    overflow = wrapped_tokens - max_tokens
+    next_budget = min(
+        max_tokens - wrapper_tokens,
+        content_tokens - overflow - 1,
+        content_tokens - 1,
+    )
+    next_budget = max(next_budget, 1)
+    subchunks = split_to_token_chunks(segment.content, next_budget)
+    if len(subchunks) <= 1:
+        raise RuntimeError(
+            "DataSculpt could not make progress while splitting an oversized segment: "
+            f"docid={segment.docid}, tokens={wrapped_tokens}, "
+            f"content_budget={next_budget}, max_tokens={max_tokens}"
+        )
+
+    if root_docid is None:
+        root_docid = segment.docid
+    if subsegment_counter is None:
+        subsegment_counter = [0]
+
+    existing_path = segment.metadata.get("datasculpt_subsegment_path", [])
+    if not isinstance(existing_path, list):
+        existing_path = []
+
+    fitted: list[Document] = []
+    for sub_index, subchunk in enumerate(subchunks):
+        serial = subsegment_counter[0]
+        subsegment_counter[0] += 1
+        sub_metadata = dict(segment.metadata)
+        sub_metadata["datasculpt_subsegment_index"] = sub_index
+        sub_metadata["datasculpt_subsegment_serial"] = serial
+        sub_metadata["datasculpt_subsegment_depth"] = depth + 1
+        sub_metadata["datasculpt_subsegment_path"] = [*existing_path, sub_index]
+        child = Document(
+            docid=f"{root_docid}.{serial:06d}",
+            content=subchunk,
+            metadata=sub_metadata,
+        )
+        fitted.extend(
+            _fit_segment_to_context(
+                child,
+                max_tokens,
+                depth=depth + 1,
+                root_docid=root_docid,
+                subsegment_counter=subsegment_counter,
+            )
+        )
+    return fitted
 
 
 def _load_or_compute_embeddings(
