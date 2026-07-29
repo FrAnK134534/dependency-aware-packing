@@ -17,11 +17,13 @@ from dapacking.packing.datasculpt import (
     _controlled_training_eligibility_issues,
     _paper_baseline_eligibility_issues,
     _semantic_density,
+    _fit_segment_to_context,
     _segment_documents,
     build_datasculpt_samples,
 )
+from dapacking.packing.packers import document_window_tokens, format_document_for_window
 from dapacking.utils.io import read_documents
-from dapacking.utils.tokenization import configure_tokenizer
+from dapacking.utils.tokenization import configure_tokenizer, count_tokens
 
 
 def test_import_datasculpt_output(tmp_path: Path) -> None:
@@ -289,6 +291,29 @@ def test_datasculpt_segmentation_preserves_all_source_tokens() -> None:
         segment.metadata["datasculpt_source_docid"] == document.docid
         for segment in segments
     )
+
+
+def test_datasculpt_recursive_subsegments_include_final_wrapper_budget() -> None:
+    configure_tokenizer("simple")
+    metadata = {"repo": "tqdm", "path": ".meta/.readme.rst"}
+    docid = "tqdm:.meta/.readme.rst#datasculpt_segment=000000"
+    wrapper_tokens = count_tokens(
+        format_document_for_window(Document(docid, "", metadata))
+    )
+    max_tokens = 64
+    content_token_count = max_tokens - wrapper_tokens + 1
+    segment = Document(
+        docid=docid,
+        content=" ".join(f"token_{index}" for index in range(content_token_count)),
+        metadata=metadata,
+    )
+
+    fitted = _fit_segment_to_context(segment, max_tokens)
+
+    assert len(fitted) > 1
+    assert sum(count_tokens(item.content) for item in fitted) == content_token_count
+    assert all(document_window_tokens(item) <= max_tokens for item in fitted)
+    assert all("datasculpt_subsegment_path" in item.metadata for item in fitted)
 
 
 def test_paper_allocation_score_uses_all_three_published_terms() -> None:
