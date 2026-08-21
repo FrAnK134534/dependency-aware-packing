@@ -19,6 +19,13 @@ pipeline_io_guide.md
 innovation_plan.md
   Current research contribution, implemented innovations, and explicit
   non-implemented boundaries.
+
+current_100m_experiment_workflow.md
+  Current 100M end-to-end workflow, frozen controls, verified results, and
+  reproducibility boundaries.
+
+current_method_diagnosis_and_improvement.md
+  Plain-language diagnosis of the current method and prioritized next steps.
 ```
 
 All active documents are aligned to the split-first repository workflow. Web,

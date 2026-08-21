@@ -14,18 +14,19 @@ MAX_SEQ_LENGTH=${MAX_SEQ_LENGTH:-8192}
 # Formal main comparison budget. Override this one variable for a shorter run.
 TARGET_ACTIVE_TOKENS=${TARGET_ACTIVE_TOKENS:-1000000000}
 MAX_STEPS=${MAX_STEPS:-}
+BUDGET_MAX_STEPS_OVERRIDE=${BUDGET_MAX_STEPS_OVERRIDE:-}
 MAX_TRAIN_SAMPLES=${MAX_TRAIN_SAMPLES:-}
 MAX_VALIDATION_SAMPLES=${MAX_VALIDATION_SAMPLES:-}
 TOKENIZATION_BATCH_SIZE=${TOKENIZATION_BATCH_SIZE:-64}
 ACTIVE_TOKEN_TOLERANCE=${ACTIVE_TOKEN_TOLERANCE:-0.005}
 LEARNING_RATE=${LEARNING_RATE:-0.0002}
 LR_SCHEDULER_TYPE=${LR_SCHEDULER_TYPE:-linear}
-MICRO_BATCH_SIZE=${MICRO_BATCH_SIZE:-1}
-EVAL_BATCH_SIZE=${EVAL_BATCH_SIZE:-1}
+MICRO_BATCH_SIZE=${MICRO_BATCH_SIZE:-2}
+EVAL_BATCH_SIZE=${EVAL_BATCH_SIZE:-2}
 GRADIENT_ACCUMULATION_STEPS=${GRADIENT_ACCUMULATION_STEPS:-}
 LOGGING_STEPS=${LOGGING_STEPS:-10}
-EVAL_STEPS=${EVAL_STEPS:-1000}
-SAVE_STEPS=${SAVE_STEPS:-1000}
+EVAL_STEPS=${EVAL_STEPS:-400}
+SAVE_STEPS=${SAVE_STEPS:-100}
 WARMUP_RATIO=${WARMUP_RATIO:-0.03}
 WEIGHT_DECAY=${WEIGHT_DECAY:-0.0}
 SEED=${SEED:-42}
@@ -36,7 +37,12 @@ TARGET_MODULES=${TARGET_MODULES:-q_proj,k_proj,v_proj,o_proj,gate_proj,up_proj,d
 REPORT_TO=${REPORT_TO:-none}
 LOG_FILE=${LOG_FILE:-}
 RESUME_FROM_CHECKPOINT=${RESUME_FROM_CHECKPOINT:-}
-export TOKENIZERS_PARALLELISM=${TOKENIZERS_PARALLELISM:-false}
+TARGET_GLOBAL_SEQUENCES_PER_STEP=${TARGET_GLOBAL_SEQUENCES_PER_STEP:-48}
+OPTIMIZER=${OPTIMIZER:-adamw_torch}
+SAVE_TOTAL_LIMIT=${SAVE_TOTAL_LIMIT:-}
+TOPOLOGY_LABEL=${TOPOLOGY_LABEL:-}
+VALIDATE_TOPOLOGY_ONLY=${VALIDATE_TOPOLOGY_ONLY:-0}
+export TOKENIZERS_PARALLELISM=${TOKENIZERS_PARALLELISM:-true}
 export PYTHONUNBUFFERED=1
 
 case "${MAX_SEQ_LENGTH}" in
@@ -53,8 +59,46 @@ case "${MAX_SEQ_LENGTH}" in
     exit 2
     ;;
 esac
-if [[ -z "${GRADIENT_ACCUMULATION_STEPS}" ]]; then
-  GRADIENT_ACCUMULATION_STEPS=${DEFAULT_GRADIENT_ACCUMULATION_STEPS}
+case "${NPROC_PER_NODE}" in
+  4|6|8) ;;
+  *)
+    echo "NPROC_PER_NODE must be 4, 6, or 8 for the controlled comparison, got ${NPROC_PER_NODE}" >&2
+    exit 2
+    ;;
+esac
+
+if [[ -n "${CUDA_VISIBLE_DEVICES:-}" ]]; then
+  IFS=',' read -r -a VISIBLE_GPU_IDS <<< "${CUDA_VISIBLE_DEVICES}"
+  if [[ "${#VISIBLE_GPU_IDS[@]}" -ne "${NPROC_PER_NODE}" ]]; then
+    echo "CUDA_VISIBLE_DEVICES contains ${#VISIBLE_GPU_IDS[@]} IDs but NPROC_PER_NODE=${NPROC_PER_NODE}" >&2
+    exit 2
+  fi
+fi
+
+TOPOLOGY_ARGS=(
+  --world-size "${NPROC_PER_NODE}"
+  --micro-batch-size "${MICRO_BATCH_SIZE}"
+  --target-global-sequences-per-step "${TARGET_GLOBAL_SEQUENCES_PER_STEP}"
+)
+if [[ -n "${GRADIENT_ACCUMULATION_STEPS}" ]]; then
+  TOPOLOGY_ARGS+=(
+    --explicit-gradient-accumulation-steps "${GRADIENT_ACCUMULATION_STEPS}"
+  )
+fi
+if ! GRADIENT_ACCUMULATION_STEPS=$(
+  PYTHONPATH="implementation/src${PYTHONPATH:+:${PYTHONPATH}}" \
+    python training_server/scripts/resolve_training_topology.py \
+    "${TOPOLOGY_ARGS[@]}"
+); then
+  echo "training topology is not comparable" >&2
+  exit 2
+fi
+if [[ -z "${TOPOLOGY_LABEL}" ]]; then
+  TOPOLOGY_LABEL="ws${NPROC_PER_NODE}_mb${MICRO_BATCH_SIZE}_ga${GRADIENT_ACCUMULATION_STEPS}_g${TARGET_GLOBAL_SEQUENCES_PER_STEP}"
+fi
+echo "[TOPOLOGY] world_size=${NPROC_PER_NODE} micro_batch=${MICRO_BATCH_SIZE} gradient_accumulation=${GRADIENT_ACCUMULATION_STEPS} global_sequences_per_step=${TARGET_GLOBAL_SEQUENCES_PER_STEP} topology_label=${TOPOLOGY_LABEL}"
+if [[ "${VALIDATE_TOPOLOGY_ONLY}" == "1" ]]; then
+  exit 0
 fi
 
 if [[ -z "${TRAIN_FILE}" ]]; then
@@ -122,9 +166,16 @@ finish_run() {
 trap finish_run EXIT
 
 if [[ -n "${MAX_STEPS}" ]]; then
+  if [[ -n "${BUDGET_MAX_STEPS_OVERRIDE}" ]]; then
+    echo "MAX_STEPS and BUDGET_MAX_STEPS_OVERRIDE cannot both be set" >&2
+    exit 2
+  fi
   BUDGET_ARGS=(--max-steps "${MAX_STEPS}")
 else
   BUDGET_ARGS=(--target-active-tokens "${TARGET_ACTIVE_TOKENS}")
+  if [[ -n "${BUDGET_MAX_STEPS_OVERRIDE}" ]]; then
+    BUDGET_ARGS+=(--budget-max-steps-override "${BUDGET_MAX_STEPS_OVERRIDE}")
+  fi
 fi
 
 TRAIN_LIMIT_ARGS=()
@@ -167,6 +218,11 @@ if [[ "${GRADIENT_CHECKPOINTING:-1}" == "1" ]]; then
   GRADIENT_CHECKPOINTING_ARGS=(--gradient-checkpointing)
 fi
 
+SAVE_TOTAL_LIMIT_ARGS=()
+if [[ -n "${SAVE_TOTAL_LIMIT}" ]]; then
+  SAVE_TOTAL_LIMIT_ARGS=(--save-total-limit "${SAVE_TOTAL_LIMIT}")
+fi
+
 GLOBAL_BATCH_SIZE=$((NPROC_PER_NODE * MICRO_BATCH_SIZE * GRADIENT_ACCUMULATION_STEPS))
 MAX_TOKENS_PER_UPDATE=$((GLOBAL_BATCH_SIZE * MAX_SEQ_LENGTH))
 echo "============================================================"
@@ -178,7 +234,7 @@ echo "[RUN] validation_file=${VALIDATION_FILE} records=$(wc -l < "${VALIDATION_F
 echo "[RUN] output_dir=${OUTPUT_DIR} run_name=${RUN_NAME} log_file=${LOG_FILE}"
 echo "[RUN] resume_from_checkpoint=${RESUME_FROM_CHECKPOINT:-none}"
 echo "[RUN] context=${CONTEXT_LABEL} GPUs=${NPROC_PER_NODE} max_seq_length=${MAX_SEQ_LENGTH} micro_batch=${MICRO_BATCH_SIZE} gradient_accumulation=${GRADIENT_ACCUMULATION_STEPS} global_sequences_per_step=${GLOBAL_BATCH_SIZE} max_tokens_per_update=${MAX_TOKENS_PER_UPDATE}"
-echo "[RUN] target_active_tokens=${TARGET_ACTIVE_TOKENS} max_steps=${MAX_STEPS:-auto} seed=${SEED}"
+echo "[RUN] target_active_tokens=${TARGET_ACTIVE_TOKENS} max_steps=${MAX_STEPS:-auto} budget_max_steps_override=${BUDGET_MAX_STEPS_OVERRIDE:-none} seed=${SEED}"
 echo "[RUN] learning_rate=${LEARNING_RATE} scheduler=${LR_SCHEDULER_TYPE} logging_steps=${LOGGING_STEPS} eval_steps=${EVAL_STEPS} save_steps=${SAVE_STEPS}"
 echo "[RUN] bf16=${BF16:-1} load_in_4bit=${LOAD_IN_4BIT:-1} gradient_checkpointing=${GRADIENT_CHECKPOINTING:-1}"
 python -c 'import sys; print("[ENV] python=" + sys.version.replace("\n", " "))' || true
@@ -210,6 +266,9 @@ TRAIN_COMMAND=(torchrun \
   --per-device-train-batch-size "${MICRO_BATCH_SIZE}" \
   --per-device-eval-batch-size "${EVAL_BATCH_SIZE}" \
   --gradient-accumulation-steps "${GRADIENT_ACCUMULATION_STEPS}" \
+  --target-global-sequences-per-step "${TARGET_GLOBAL_SEQUENCES_PER_STEP}" \
+  --optim "${OPTIMIZER}" \
+  --topology-label "${TOPOLOGY_LABEL}" \
   --logging-steps "${LOGGING_STEPS}" \
   --eval-steps "${EVAL_STEPS}" \
   --save-steps "${SAVE_STEPS}" \
@@ -225,6 +284,7 @@ TRAIN_COMMAND=(torchrun \
   "${BF16_ARGS[@]}" \
   "${LOAD_4BIT_ARGS[@]}" \
   "${GRADIENT_CHECKPOINTING_ARGS[@]}" \
+  "${SAVE_TOTAL_LIMIT_ARGS[@]}" \
   "${LOCAL_FILES_ARGS[@]}" \
   "${TRUST_REMOTE_ARGS[@]}")
 

@@ -95,6 +95,11 @@ def main() -> None:
                     "relation": record["relation"],
                     "source_docid": record["source_docid"],
                     "target_docid": record["target_docid"],
+                    "repo": (
+                        record.get("metadata", {}).get("repo")
+                        if isinstance(record.get("metadata"), dict)
+                        else None
+                    ),
                     "loss_without_dependency": loss_without,
                     "loss_with_dependency": loss_with,
                     "context_gain": loss_without - loss_with,

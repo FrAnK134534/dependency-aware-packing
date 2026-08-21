@@ -2,7 +2,33 @@ from dapacking.data.documents import Document
 from dapacking.graph.edges import DependencyEdge, write_dependency_edges
 import pytest
 
+import dapacking.packing.packers as packers_module
 from dapacking.packing.packers import PackingConfig, available_packing_methods, build_packer
+
+
+def test_make_sample_final_fits_serialized_wrapper(monkeypatch) -> None:
+    monkeypatch.setattr(packers_module, "count_tokens", len)
+    monkeypatch.setattr(
+        packers_module,
+        "truncate_to_tokens",
+        lambda text, limit: (text[:limit], max(len(text) - limit, 0)),
+    )
+    docs = [
+        Document("repo:a.py", "a" * 30, {"repo": "repo", "path": "a.py"}),
+        Document("repo:b.py", "b" * 30, {"repo": "repo", "path": "b.py"}),
+    ]
+    individual_tokens = sum(
+        len(packers_module.format_document_for_window(document)) for document in docs
+    )
+    max_tokens = individual_tokens + 1
+    packer = build_packer(PackingConfig(method="random", max_tokens=max_tokens))
+
+    sample = packer._make_sample(0, docs)  # type: ignore[attr-defined]
+
+    assert sample.docids == ["repo:a.py", "repo:b.py"]
+    assert sample.stats["tokens"] <= max_tokens
+    assert sample.stats["tokens"] == len(sample.content)
+    assert sample.stats["wrapper_fit_truncated_tokens"] > 0
 
 
 def test_dependency_aware_packer_groups_related_docs() -> None:
@@ -267,6 +293,149 @@ def test_high_precision_order_ablations_keep_same_doc_sets(tmp_path) -> None:
     assert [set(sample.docids) for sample in reverse_order] == [set(sample.docids) for sample in base]
     assert random_order[0].docids != base[0].docids
     assert reverse_order[0].docids == list(reversed(base[0].docids))
+
+
+def test_target_motif_packer_keeps_support_before_target_and_background_separate(
+    tmp_path,
+) -> None:
+    docs = [
+        Document(
+            "repo:src/a.py",
+            "def alpha(): return 1",
+            {"repo": "repo", "path": "src/a.py", "source_type": "source"},
+        ),
+        Document(
+            "repo:src/b.py",
+            "from a import alpha\ndef beta(): return alpha()",
+            {"repo": "repo", "path": "src/b.py", "source_type": "source"},
+        ),
+        Document(
+            "repo:src/c.py",
+            "def unrelated(): return 3",
+            {"repo": "repo", "path": "src/c.py", "source_type": "source"},
+        ),
+    ]
+    edge_path = tmp_path / "edges.jsonl"
+    write_dependency_edges(
+        edge_path,
+        [
+            DependencyEdge(
+                "repo:src/a.py",
+                "repo:src/b.py",
+                "import_relation+same_repo",
+                1.1,
+                {"labels": ["import_relation", "same_repo"]},
+            ),
+        ],
+    )
+
+    samples = build_packer(
+        PackingConfig(
+            method="dependency_aware_target_motif",
+            max_tokens=256,
+            dependency_edges_path=str(edge_path),
+        )
+    ).pack(docs)
+
+    treatment = [
+        sample
+        for sample in samples
+        if sample.stats["window_role"] == "dependency_motif"
+    ]
+    background = [
+        sample
+        for sample in samples
+        if sample.stats["window_role"] == "semantic_background"
+    ]
+    assert len(treatment) == 1
+    assert treatment[0].docids == ["repo:src/a.py", "repo:src/b.py"]
+    assert background[0].docids == ["repo:src/c.py"]
+    assert sorted(docid for sample in samples for docid in sample.docids) == sorted(
+        document.docid for document in docs
+    )
+
+
+def test_target_motif_packer_combines_complete_motifs_without_interleaving(
+    tmp_path,
+) -> None:
+    docs = [
+        Document(
+            f"repo:{name}.py",
+            content,
+            {"repo": "repo", "path": f"{name}.py", "source_type": "source"},
+        )
+        for name, content in (
+            ("a", "def a(): return 1"),
+            ("b", "from a import a"),
+            ("c", "def c(): return 3"),
+            ("d", "from c import c"),
+        )
+    ]
+    edge_path = tmp_path / "edges.jsonl"
+    write_dependency_edges(
+        edge_path,
+        [
+            DependencyEdge(
+                "repo:a.py",
+                "repo:b.py",
+                "import_relation",
+                1.0,
+                {"labels": ["import_relation"]},
+            ),
+            DependencyEdge(
+                "repo:c.py",
+                "repo:d.py",
+                "import_relation",
+                1.0,
+                {"labels": ["import_relation"]},
+            ),
+        ],
+    )
+
+    samples = build_packer(
+        PackingConfig(
+            method="dependency_aware_target_motif",
+            max_tokens=512,
+            dependency_edges_path=str(edge_path),
+        )
+    ).pack(docs)
+
+    assert len(samples) == 1
+    assert samples[0].stats["window_role"] == "dependency_motif"
+    assert samples[0].stats["motif_count"] == 2
+    positions = {docid: samples[0].docids.index(docid) for docid in samples[0].docids}
+    assert positions["repo:a.py"] < positions["repo:b.py"]
+    assert positions["repo:c.py"] < positions["repo:d.py"]
+
+
+def test_strict_hard_gate_rejects_same_parent_without_dependency(tmp_path) -> None:
+    docs = [
+        Document(
+            "repo:src/a.py",
+            "def alpha(): return 1",
+            {"repo": "repo", "path": "src/a.py", "source_type": "source"},
+        ),
+        Document(
+            "repo:src/b.py",
+            "def beta(): return 2",
+            {"repo": "repo", "path": "src/b.py", "source_type": "source"},
+        ),
+    ]
+    edge_path = tmp_path / "empty_edges.jsonl"
+    write_dependency_edges(edge_path, [])
+
+    samples = build_packer(
+        PackingConfig(
+            method="dependency_aware_strict_hard_gate_soft_fill",
+            max_tokens=256,
+            dependency_edges_path=str(edge_path),
+        )
+    ).pack(docs)
+
+    assert [sample.docids for sample in samples] == [
+        ["repo:src/a.py"],
+        ["repo:src/b.py"],
+    ]
 
 
 def test_old_dependency_method_names_are_removed() -> None:

@@ -143,6 +143,8 @@ fixed reference commit and unavoidable unpublished choices are documented in
 Recommended reading:
 
 ```text
+project_docs/current_100m_experiment_workflow.md
+project_docs/current_method_diagnosis_and_improvement.md
 project_docs/experiment_design.md
 project_docs/method_improvement_roadmap.md
 project_docs/technical_details_guide.md

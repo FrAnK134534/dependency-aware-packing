@@ -1,0 +1,13 @@
+name: ablation_import_only
+description: >
+  Small-scale method ablation that admits only explicit import relations.
+
+allowed_relations:
+  - import_relation
+
+noisy_relations:
+  - test_source_relation
+  - hyperlink_relation
+  - readme_code_relation
+  - docs_code_relation
+  - example_code_relation

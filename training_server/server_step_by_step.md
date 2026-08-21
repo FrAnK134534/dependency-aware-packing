@@ -1,5 +1,11 @@
 # 服务器分步运行手册
 
+> 当前 Stage-C 覆盖配置（2026-08-22）：100M active tokens、8K、六卡、
+> micro-batch 2、gradient accumulation 4、global sequences/update 48、
+> seeds 42/43/44。本文较早的 1B/固定八卡示例是总实验设计参考，不能覆盖
+> `configs/formal_stage_c_100m_8k.env` 和
+> `configs/topology_6gpu_global48.env` 中的本轮冻结值。
+
 本文档是服务器实验的唯一执行入口。每一步单独运行、单独检查，不使用从
 下载数据一直执行到训练结束的一键脚本。
 
@@ -1023,10 +1029,15 @@ repository commit 与四种语言数据 revision。正式流程为：
 4. Python 作为主表；只有对应语言进入了训练语料时，Java、TypeScript 和 C#
    才进入扩展表。
 
-本仓库当前没有 CrossCodeEval 的 PEFT 生成适配器。正式开跑前必须先把官方
-commit、输入输出 schema 和 adapter 加载封装接入
-`evaluation/scripts/`，并用一个候选完成 schema/metric 一致性检查；在这项
-接入完成前不得填写正式分数。
+当前 PEFT 生成入口为 `evaluation/scripts/run_crosscodeeval_peft.py`。Stage-C
+冻结 `amazon-science/cceval` commit
+`40c68d2b7ca2a8eae95d901ac80e6a540a84a53d`，Python baseline 文件为
+`line_completion.jsonl`，`retrieval w/ ref.` 必须使用
+`line_completion_oracle_unixcoder_cosine_sim.jsonl`。`rg1` 文件是用当前文件
+内容查询的普通 retrieval，不能标成 `w/ ref.`。脚本会验证文件名、工具
+commit、prompt hash、adapter hash、tree-sitter library hash 和预测覆盖率。
+base 与 PEFT 的单样本 schema/metric 冒烟均已通过；单样本分数只证明链路可
+运行，不能进入结果表。正式运行不传 `--load-in-4bit`，即使用 BF16。
 
 ### 14.4 RepoQA：代码长上下文与长度外推
 
@@ -1043,6 +1054,35 @@ commit、输入输出 schema 和 adapter 加载封装接入
 RepoQA 的价值在于它仍是代码仓库任务，同时可以回答“8K 训练后的 adapter
 能否在模型原生上下文范围内外推”这一问题，因此原来的通用 K-V、Needle 和
 PassageRetrieval-en 全部删除。
+
+当前 RepoQA 入口分为两步：
+
+1. `evaluation/scripts/prepare_repoqa_tasks.py` 调用官方
+   `make_code_context`，使用冻结的 CodeLlama tokenizer 只构建一次任务；
+2. `evaluation/scripts/run_repoqa_peft.py` 让 base 和所有 PEFT adapter 读取
+   同一任务 JSONL，再调用官方 `compute_score`。
+
+Stage-C 冻结 EvalPlus RepoQA v0.1.2 commit
+`88480ee01180ef97a83df891e022a07df0abebd6`、数据版本 `2024-04-20` 和 500
+条五语言任务。正式 8K 任务文件必须由 completed manifest 证明
+`task_count=500`、`code_context_size=8192` 且 SHA-256 一致。这里的 8192 是
+官方 CodeLlama tokenizer 的 code-context budget；Qwen 聊天模板后的真实
+输入 token 数另记在每条预测和 manifest 中，不把两者混称为同一个长度。
+
+三种子正式入口为：
+
+```bash
+CORE_QUEUE_PID=<core-evaluation-pid> \
+REPOQA_TASK_PID=<repoqa-task-builder-pid> \
+bash evaluation/scripts/run_100m_stage_c_external_code_benchmarks_queue.sh
+```
+
+该队列只使用 GPU 0–5，等待现有 core benchmark 完成后再启动，支持按不可变
+manifest 恢复。汇总由
+`evaluation/scripts/run_100m_stage_c_external_summary_watcher.sh` 接力，输出
+absolute score、delta vs base、三种子 mean±SD 和 paired cluster-bootstrap
+CI。8K 主结果完成并通过 100M 总门控前，不启动 16K/32K 扩展；Qwen 当前
+原生上限为 32K，64K 必须先冻结统一 RoPE 策略，不能静默外推。
 
 ### 14.5 HumanEval+：功能正确性护栏
 

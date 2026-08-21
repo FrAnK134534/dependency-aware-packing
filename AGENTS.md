@@ -68,10 +68,15 @@ dependency_aware_soft_rule_only
 dependency_aware_soft_structure_only
 dependency_aware_hard_plus_soft_rule
 dependency_aware_hard_gate_semantic_fill
+dependency_aware_target_motif
+dependency_aware_target_motif_same_docs_correct_order
+dependency_aware_target_motif_same_docs_random_order
+dependency_aware_target_motif_same_docs_reverse_order
 dependency_aware_hard_gate_soft_fill
 dependency_aware_hard_gate_soft_fill_no_redundancy
 dependency_aware_selective_hard_gate_soft_fill
 dependency_aware_selective_hard_gate_soft_fill_no_redundancy
+dependency_aware_strict_hard_gate_soft_fill
 dependency_aware_hard_plus_soft_same_docs_random_order
 dependency_aware_hard_plus_soft_same_docs_reverse_order
 ```
@@ -91,6 +96,16 @@ Do not reintroduce old aliases such as `dependency_aware_v2_*`.
 - Keep `repo`, `path`, `source_type`, `collection`, `document_id`, `url`, and
   license metadata when adding data sources.
 - Split by repository or external collection group, not by individual file.
+
+## Destructive-Action Approval
+
+- Do not run deletion commands or remove files, directories, checkpoints,
+  datasets, logs, caches, or generated artifacts without the user's explicit
+  approval for the exact targets.
+- This includes cleanup performed through `rm`, `find -delete`, scripts,
+  Python, or other indirect mechanisms.
+- Read-only inspection and creation of new experiment artifacts may proceed
+  within this repository, but deletion always requires a separate approval.
 
 ## Common Commands
 
