@@ -92,15 +92,37 @@ def _load_jsonl(path: Path) -> list[dict[str, Any]]:
     return rows
 
 
-def _import_official(tool_root: Path) -> tuple[Any, Any]:
+def _import_official(tool_root: Path) -> tuple[Any, Any, Any]:
     sys.path.insert(0, str(tool_root.resolve()))
     from repoqa.compute_score import compute_score
-    from repoqa.provider.request import construct_message_list
+    from repoqa.provider.request import construct_message_list, hacky_assistant_stop_seq
 
     module_path = Path(sys.modules[compute_score.__module__].__file__).resolve()
     if tool_root.resolve() not in module_path.parents:
         raise RuntimeError(f"RepoQA imported from unexpected path: {module_path}")
-    return compute_score, construct_message_list
+    return compute_score, construct_message_list, hacky_assistant_stop_seq
+
+
+def stop_token_ids(tokenizer: Any, stop_text: str) -> list[int]:
+    token_ids = list(tokenizer.encode(stop_text, add_special_tokens=False))
+    if not token_ids:
+        raise RuntimeError("official RepoQA assistant stop text tokenized to zero tokens")
+    return token_ids
+
+
+def build_stopping_criteria(token_ids: list[int]) -> Any:
+    import torch
+    from transformers import StoppingCriteria, StoppingCriteriaList
+
+    class StopOnTokenSequence(StoppingCriteria):
+        def __call__(self, input_ids: Any, scores: Any, **kwargs: Any) -> Any:
+            del scores, kwargs
+            if input_ids.shape[1] < len(token_ids):
+                return torch.zeros(input_ids.shape[0], dtype=torch.bool, device=input_ids.device)
+            suffix = torch.tensor(token_ids, dtype=input_ids.dtype, device=input_ids.device)
+            return torch.all(input_ids[:, -len(token_ids) :] == suffix, dim=1)
+
+    return StoppingCriteriaList([StopOnTokenSequence()])
 
 
 def _manifest_payload(args: argparse.Namespace, tool_commit: str) -> dict[str, Any]:
@@ -129,6 +151,7 @@ def _manifest_payload(args: argparse.Namespace, tool_commit: str) -> dict[str, A
         "seed": args.seed,
         "load_in_4bit": args.load_in_4bit,
         "ignore_comments": args.ignore_comments,
+        "stop_policy": "official_chat_template_assistant_suffix",
         "tree_sitter_library": str(args.tree_sitter_library),
         "tree_sitter_library_sha256": sha256(args.tree_sitter_library),
     }
@@ -253,7 +276,9 @@ def main() -> None:
     torch.manual_seed(args.seed)
     torch.cuda.manual_seed_all(args.seed)
 
-    compute_score, construct_message_list = _import_official(args.tool_root)
+    compute_score, construct_message_list, hacky_assistant_stop_seq = _import_official(
+        args.tool_root
+    )
     import tree_sitter_languages
 
     loaded_library = Path(tree_sitter_languages.__file__).resolve().parent / "languages.so"
@@ -263,8 +288,17 @@ def main() -> None:
         )
 
     pending = [task for task in tasks if task_key(task) not in completed]
+    assistant_stop_text = None
+    assistant_stop_token_ids = None
     if pending:
         model, tokenizer = _load_model_and_tokenizer(args)
+        assistant_stop_text = hacky_assistant_stop_seq(tokenizer)
+        assistant_stop_token_ids = stop_token_ids(tokenizer, assistant_stop_text)
+        stopping_criteria = build_stopping_criteria(assistant_stop_token_ids)
+        running_manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        running_manifest["assistant_stop_text"] = assistant_stop_text
+        running_manifest["assistant_stop_token_ids"] = assistant_stop_token_ids
+        _write_json(manifest_path, running_manifest)
         model_limit = int(getattr(model.config, "max_position_embeddings", 0) or 0)
         with predictions_path.open("a", encoding="utf-8") as handle:
             for task in pending:
@@ -283,6 +317,7 @@ def main() -> None:
                     generated = model.generate(
                         input_ids=input_ids,
                         attention_mask=attention_mask,
+                        stopping_criteria=stopping_criteria,
                         max_new_tokens=args.max_new_tokens,
                         num_return_sequences=1,
                         do_sample=False,
@@ -299,6 +334,13 @@ def main() -> None:
                 handle.flush()
                 completed[task_key(task)] = result
 
+    if assistant_stop_text is None:
+        existing_manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        assistant_stop_text = existing_manifest.get("assistant_stop_text")
+        assistant_stop_token_ids = existing_manifest.get("assistant_stop_token_ids")
+    if not assistant_stop_text or not assistant_stop_token_ids:
+        raise RuntimeError("RepoQA assistant stop sequence provenance is missing")
+
     ordered_outputs = [completed[key] for key in expected_keys]
     dataset = json.loads(args.dataset.read_text(encoding="utf-8"))
     scores = compute_score(args.run_label, dataset, ordered_outputs, args.ignore_comments)
@@ -313,6 +355,8 @@ def main() -> None:
         "model_input_tokens_min": min(input_lengths),
         "model_input_tokens_max": max(input_lengths),
         "model_input_tokens_mean": sum(input_lengths) / len(input_lengths),
+        "assistant_stop_text": assistant_stop_text,
+        "assistant_stop_token_ids": assistant_stop_token_ids,
     }
     _write_json(manifest_path, completed_manifest)
     print(json.dumps(completed_manifest, indent=2))

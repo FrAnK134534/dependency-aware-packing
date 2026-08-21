@@ -130,3 +130,13 @@ def test_render_chat_input_ids_normalizes_legacy_one_dimensional_tensor() -> Non
     )
     assert result is tensor
     assert tensor.unsqueezed
+
+
+def test_stop_token_ids_preserves_official_assistant_suffix() -> None:
+    class FakeTokenizer:
+        def encode(self, text, *, add_special_tokens):
+            assert text == "<|im_end|>\n"
+            assert add_special_tokens is False
+            return [151645, 198]
+
+    assert RUN.stop_token_ids(FakeTokenizer(), "<|im_end|>\n") == [151645, 198]
