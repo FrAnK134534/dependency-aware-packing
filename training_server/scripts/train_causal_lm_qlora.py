@@ -36,6 +36,14 @@ def parse_args() -> argparse.Namespace:
     budget_group = parser.add_mutually_exclusive_group()
     budget_group.add_argument("--target-active-tokens", type=int)
     budget_group.add_argument("--max-steps", type=int)
+    parser.add_argument(
+        "--budget-max-steps-override",
+        type=int,
+        help=(
+            "Use an explicit optimizer-step count while retaining "
+            "--target-active-tokens for strict actual-token validation."
+        ),
+    )
     parser.add_argument("--max-train-samples", type=int)
     parser.add_argument("--max-validation-samples", type=int)
     parser.add_argument("--tokenization-batch-size", type=int, default=64)
@@ -45,6 +53,10 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--per-device-train-batch-size", type=int, default=1)
     parser.add_argument("--per-device-eval-batch-size", type=int, default=1)
     parser.add_argument("--gradient-accumulation-steps", type=int, default=4)
+    parser.add_argument("--target-global-sequences-per-step", type=int, default=48)
+    parser.add_argument("--optim", default="adamw_torch")
+    parser.add_argument("--save-total-limit", type=int)
+    parser.add_argument("--topology-label", default="unlabeled")
     parser.add_argument("--logging-steps", type=int, default=10)
     parser.add_argument("--eval-steps", type=int, default=50)
     parser.add_argument("--save-steps", type=int, default=100)
@@ -117,6 +129,8 @@ def main() -> None:
     set_seed(args.seed)
     if args.active_token_tolerance < 0:
         raise ValueError("active_token_tolerance must be non-negative")
+    if args.save_total_limit is not None and args.save_total_limit <= 0:
+        raise ValueError("save_total_limit must be positive when provided")
     target_active_tokens = args.target_active_tokens
     if target_active_tokens is None and args.max_steps is None:
         target_active_tokens = 100_000_000
@@ -178,7 +192,14 @@ def main() -> None:
         gradient_accumulation_steps=args.gradient_accumulation_steps,
         target_active_tokens=target_active_tokens,
         max_steps=args.max_steps,
+        max_steps_override=args.budget_max_steps_override,
     )
+    if budget.global_sequences_per_step != args.target_global_sequences_per_step:
+        raise ValueError(
+            "resolved global_sequences_per_step="
+            f"{budget.global_sequences_per_step}, expected "
+            f"{args.target_global_sequences_per_step}"
+        )
     if _is_main_process():
         _log_main("[BUDGET] resolved active-token training budget")
         print(json.dumps({"training_budget": budget.to_dict()}, ensure_ascii=False, indent=2), flush=True)
@@ -230,6 +251,10 @@ def main() -> None:
         "max_seq_length": args.max_seq_length,
         "per_device_train_batch_size": args.per_device_train_batch_size,
         "gradient_accumulation_steps": args.gradient_accumulation_steps,
+        "target_global_sequences_per_step": args.target_global_sequences_per_step,
+        "topology_label": args.topology_label,
+        "optim": args.optim,
+        "save_total_limit": args.save_total_limit,
         "learning_rate": args.learning_rate,
         "lr_scheduler_type": args.lr_scheduler_type,
         "seed": args.seed,
@@ -541,9 +566,9 @@ def main() -> None:
         warmup_ratio=args.warmup_ratio,
         weight_decay=args.weight_decay,
         bf16=args.bf16,
-        optim="paged_adamw_8bit" if args.load_in_4bit else "adamw_torch",
+        optim=args.optim,
         save_strategy="steps",
-        save_total_limit=3,
+        save_total_limit=args.save_total_limit,
         report_to=[] if args.report_to == "none" else [args.report_to],
         remove_unused_columns=False,
         ddp_find_unused_parameters=False,

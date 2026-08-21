@@ -46,6 +46,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--bootstrap-samples", type=int, default=2000)
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--trim-fraction", type=float, default=0.05)
+    parser.add_argument("--cluster-field")
     return parser.parse_args()
 
 
@@ -68,6 +69,7 @@ def main() -> None:
             bootstrap_samples=args.bootstrap_samples,
             seed=args.seed,
             trim_fraction=args.trim_fraction,
+            cluster_field=args.cluster_field,
         )
 
     all_summaries = [
@@ -76,7 +78,12 @@ def main() -> None:
         for summary in summaries_by_run[run]
     ]
     _write_csv(args.output_csv, all_summaries)
-    _write_markdown(args.output_md, summaries_by_run, args.bootstrap_samples)
+    _write_markdown(
+        args.output_md,
+        summaries_by_run,
+        args.bootstrap_samples,
+        args.cluster_field,
+    )
 
     for run, summaries in summaries_by_run.items():
         overall = next(
@@ -127,16 +134,22 @@ def _write_markdown(
     path: Path,
     summaries_by_run: dict[str, list[ContextGainSummary]],
     bootstrap_samples: int,
+    cluster_field: str | None,
 ) -> None:
     lines = [
         "# Context-Gain Summary",
         "",
         f"Mean confidence intervals use {bootstrap_samples} bootstrap resamples.",
+        (
+            f"Cluster confidence intervals resample equal-weight {cluster_field} means."
+            if cluster_field
+            else "Repository-cluster intervals were not requested."
+        ),
         "",
         "## Overall Dependency Comparison",
         "",
-        "| Run | N | Mean | 95% CI | Median | Trimmed mean | Token-weighted | Positive rate | Specific margin |",
-        "|---|---:|---:|---:|---:|---:|---:|---:|---:|",
+        "| Run | N | Mean | 95% CI | Median | Trimmed mean | Token-weighted | Positive rate | Clusters | Cluster mean | Cluster 95% CI | Specific margin |",
+        "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
     ]
     for run, summaries in summaries_by_run.items():
         overall = next(
@@ -161,6 +174,9 @@ def _write_markdown(
             f"{overall.trimmed_mean_context_gain:.6f} | "
             f"{overall.token_weighted_context_gain:.6f} | "
             f"{overall.positive_context_gain_rate:.3f} | "
+            f"{overall.cluster_count} | "
+            f"{_format_optional(overall.cluster_mean_context_gain)} | "
+            f"{_format_interval(overall.cluster_ci95_low, overall.cluster_ci95_high)} | "
             f"{_format_optional(margin)} |"
         )
 
@@ -210,6 +226,12 @@ def _write_markdown(
 
 def _format_optional(value: float | None, digits: int = 6) -> str:
     return "N/A" if value is None else f"{value:.{digits}f}"
+
+
+def _format_interval(low: float | None, high: float | None) -> str:
+    if low is None or high is None:
+        return "N/A"
+    return f"[{low:.6f}, {high:.6f}]"
 
 
 if __name__ == "__main__":

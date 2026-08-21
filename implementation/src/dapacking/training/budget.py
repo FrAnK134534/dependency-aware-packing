@@ -4,6 +4,39 @@ from dataclasses import asdict, dataclass
 from math import floor
 
 
+def resolve_gradient_accumulation_steps(
+    *,
+    world_size: int,
+    micro_batch_size: int,
+    target_global_sequences_per_step: int,
+    explicit_gradient_accumulation_steps: int | None = None,
+) -> int:
+    if world_size <= 0:
+        raise ValueError("world_size must be positive")
+    if micro_batch_size <= 0:
+        raise ValueError("micro_batch_size must be positive")
+    if target_global_sequences_per_step <= 0:
+        raise ValueError("target_global_sequences_per_step must be positive")
+
+    sequences_per_micro_step = world_size * micro_batch_size
+    if target_global_sequences_per_step % sequences_per_micro_step != 0:
+        raise ValueError(
+            f"target global batch {target_global_sequences_per_step} is not divisible "
+            f"by world_size * micro_batch_size = {sequences_per_micro_step}"
+        )
+
+    resolved = target_global_sequences_per_step // sequences_per_micro_step
+    if (
+        explicit_gradient_accumulation_steps is not None
+        and explicit_gradient_accumulation_steps != resolved
+    ):
+        raise ValueError(
+            f"gradient accumulation resolves to {resolved}, got explicit "
+            f"{explicit_gradient_accumulation_steps}"
+        )
+    return resolved
+
+
 @dataclass(frozen=True)
 class TrainingBudget:
     mode: str
@@ -29,6 +62,7 @@ def resolve_training_budget(
     gradient_accumulation_steps: int,
     target_active_tokens: int | None = None,
     max_steps: int | None = None,
+    max_steps_override: int | None = None,
 ) -> TrainingBudget:
     """Resolve optimizer steps from a shared active-token target.
 
@@ -50,8 +84,14 @@ def resolve_training_budget(
         raise ValueError("target_active_tokens must be positive")
     if max_steps is not None and max_steps <= 0:
         raise ValueError("max_steps must be positive")
+    if max_steps_override is not None and max_steps_override <= 0:
+        raise ValueError("max_steps_override must be positive")
     if target_active_tokens is not None and max_steps is not None:
         raise ValueError("set target_active_tokens or max_steps, not both")
+    if max_steps_override is not None and max_steps is not None:
+        raise ValueError("max_steps_override cannot be combined with max_steps")
+    if max_steps_override is not None and target_active_tokens is None:
+        raise ValueError("max_steps_override requires target_active_tokens")
     if target_active_tokens is None and max_steps is None:
         raise ValueError("target_active_tokens or max_steps is required")
 
@@ -63,9 +103,13 @@ def resolve_training_budget(
     expected_tokens_per_step = mean_active_tokens * global_sequences_per_step
 
     if target_active_tokens is not None:
-        raw_steps = target_active_tokens / expected_tokens_per_step
-        resolved_steps = max(1, floor(raw_steps + 0.5))
-        mode = "target_active_tokens"
+        if max_steps_override is not None:
+            resolved_steps = max_steps_override
+            mode = "target_active_tokens_with_max_steps_override"
+        else:
+            raw_steps = target_active_tokens / expected_tokens_per_step
+            resolved_steps = max(1, floor(raw_steps + 0.5))
+            mode = "target_active_tokens"
     else:
         resolved_steps = int(max_steps)
         mode = "max_steps"

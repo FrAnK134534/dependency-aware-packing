@@ -9,19 +9,28 @@ packing 窗口。完整流程按步骤写在 `server_step_by_step.md` 中，不�
 ```text
 server_step_by_step.md              服务器全流程分步操作说明
 training_control_checklist.md       正式对比实验的控制变量清单
-scripts/run_7b_8k_qlora.sh          单次 8 卡、8K/16K QLoRA 启动器
+configs/formal_stage_c_100m_8k.env  Stage-C 三种子 100M 固定优化配置
+configs/topology_6gpu_global48.env  六卡 global-48 执行拓扑
+scripts/resolve_training_topology.py 跨 4/6/8 卡解析等价梯度累积
+scripts/run_7b_8k_qlora.sh          单次 4/6/8 卡、8K/16K QLoRA 启动器
 scripts/train_causal_lm_qlora.py    QLoRA 训练实现
+scripts/run_100m_stage_c_three_seed_queue.sh Stage-C 六卡训练接力队列
 outputs/                            adapter、checkpoint 和日志，默认不提交 Git
 ```
 
 两个训练脚本都只负责“训练一个已经准备好的 packed JSONL”这一件事：
 
-- `run_7b_8k_qlora.sh` 读取环境变量，并调用 `torchrun` 启动 8 个进程；
+- `run_7b_8k_qlora.sh` 读取环境变量，验证 global batch 可比性，并调用
+  `torchrun` 启动 4、6 或 8 个进程；
 - `train_causal_lm_qlora.py` 加载模型、读取 packed JSONL、执行 QLoRA 并保存 adapter。
 
 它们不是一键全流程脚本，因此需要保留。历史上的数据集构建、cap
 sensitivity、packing freeze 等整合脚本已经移出当前目录，保存在
 `archive/legacy_scripts/` 中，仅供参考。
+
+当前 Stage-C 使用 `6 x micro-batch 2 x gradient-accumulation 4 = 48`
+sequences/update。启动器在 4/6/8 卡之间自动解析梯度累积并拒绝不能整除或与
+显式配置冲突的拓扑；卡数变化不能改变 global sequences/update。
 
 ## 训练输入
 

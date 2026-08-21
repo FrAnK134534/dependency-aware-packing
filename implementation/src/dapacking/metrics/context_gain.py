@@ -21,6 +21,10 @@ class ContextGainSummary:
     scope: str
     relation: str
     records: int
+    cluster_count: int
+    cluster_mean_context_gain: float | None
+    cluster_ci95_low: float | None
+    cluster_ci95_high: float | None
     mean_context_gain: float
     median_context_gain: float
     trimmed_mean_context_gain: float
@@ -70,6 +74,7 @@ def summarize_context_gain_records(
     bootstrap_samples: int = 2000,
     seed: int = 42,
     trim_fraction: float = 0.05,
+    cluster_field: str | None = None,
 ) -> list[ContextGainSummary]:
     if bootstrap_samples < 0:
         raise ValueError("bootstrap_samples must be non-negative")
@@ -101,6 +106,7 @@ def summarize_context_gain_records(
                 bootstrap_samples=bootstrap_samples,
                 seed=_derived_seed(seed, run, "ALL_DEPENDENCY"),
                 trim_fraction=trim_fraction,
+                cluster_field=cluster_field,
             )
         )
 
@@ -115,6 +121,7 @@ def summarize_context_gain_records(
                 bootstrap_samples=bootstrap_samples,
                 seed=_derived_seed(seed, run, relation),
                 trim_fraction=trim_fraction,
+                cluster_field=cluster_field,
             )
         )
     return summaries
@@ -144,6 +151,7 @@ def _summarize_group(
     bootstrap_samples: int,
     seed: int,
     trim_fraction: float,
+    cluster_field: str | None,
 ) -> ContextGainSummary:
     gains = [float(record["context_gain"]) for record in records]
     losses_without = [float(record["loss_without_dependency"]) for record in records]
@@ -172,12 +180,43 @@ def _summarize_group(
         if total_tokens > 0
         else statistics.fmean(gains)
     )
+    cluster_count = 0
+    cluster_mean: float | None = None
+    cluster_ci_low: float | None = None
+    cluster_ci_high: float | None = None
+    if cluster_field is not None:
+        gains_by_cluster: dict[str, list[float]] = defaultdict(list)
+        for record, gain in zip(records, gains, strict=True):
+            raw_cluster = record.get(cluster_field)
+            if raw_cluster is None and isinstance(record.get("metadata"), dict):
+                raw_cluster = record["metadata"].get(cluster_field)
+            cluster = str(raw_cluster or "").strip()
+            if not cluster:
+                raise ValueError(
+                    f"record is missing non-empty cluster field {cluster_field!r}"
+                )
+            gains_by_cluster[cluster].append(gain)
+        cluster_means = [
+            statistics.fmean(gains_by_cluster[key])
+            for key in sorted(gains_by_cluster)
+        ]
+        cluster_count = len(cluster_means)
+        cluster_mean = statistics.fmean(cluster_means)
+        cluster_ci_low, cluster_ci_high = _bootstrap_mean_ci(
+            cluster_means,
+            bootstrap_samples,
+            _derived_seed(seed, run, f"{relation}:{cluster_field}"),
+        )
     return ContextGainSummary(
         run=run,
         source_files=source_files,
         scope=scope,
         relation=relation,
         records=len(records),
+        cluster_count=cluster_count,
+        cluster_mean_context_gain=cluster_mean,
+        cluster_ci95_low=cluster_ci_low,
+        cluster_ci95_high=cluster_ci_high,
         mean_context_gain=statistics.fmean(gains),
         median_context_gain=statistics.median(gains),
         trimmed_mean_context_gain=statistics.fmean(trimmed),

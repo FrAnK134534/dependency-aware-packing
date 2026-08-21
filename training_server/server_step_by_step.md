@@ -1,5 +1,11 @@
 # 服务器分步运行手册
 
+> 当前 Stage-C 覆盖配置（2026-08-22）：100M active tokens、8K、六卡、
+> micro-batch 2、gradient accumulation 4、global sequences/update 48、
+> seeds 42/43/44。本文较早的 1B/固定八卡示例是总实验设计参考，不能覆盖
+> `configs/formal_stage_c_100m_8k.env` 和
+> `configs/topology_6gpu_global48.env` 中的本轮冻结值。
+
 本文档是服务器实验的唯一执行入口。每一步单独运行、单独检查，不使用从
 下载数据一直执行到训练结束的一键脚本。
 

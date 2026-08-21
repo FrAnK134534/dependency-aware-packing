@@ -18,11 +18,19 @@ outputs/<dataset>/<split>_<max_tokens>/<method>_<max_tokens>.jsonl
 outputs/<dataset>/<split>_<max_tokens>/summary.csv
 ```
 
-## Active Script
+## Active Scripts
 
 ```text
 scripts/run_packing_matrix.py
+scripts/build_motif_order_ablations.py
+scripts/run_full_target_motif_order_controls.sh
 ```
+
+The Stage-C target-motif wrapper first creates the full-corpus base windows,
+then derives correct/random/reverse variants with identical document sets and
+identical truncated document contents. Each candidate is independently checked
+for document coverage, uniqueness, declared-token consistency, and real
+tokenizer overflow before the completion marker is written.
 
 ## Active Configs
 

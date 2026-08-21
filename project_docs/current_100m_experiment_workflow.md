@@ -1,10 +1,11 @@
 # 当前 100M 实验完整流程与结果快照
 
-> 状态日期：2026-08-21
+> 状态日期：2026-08-22
 >
 > 角色：当前已执行实验的事实记录、复现实验入口和结果边界
 >
-> 适用范围：`Qwen/Qwen2.5-Coder-7B`、8K context、100M active-token、seed 42
+> 适用范围：`Qwen/Qwen2.5-Coder-7B`、8K context、20M 筛选与
+> 100M active-token Stage-C、seeds 42/43/44
 
 ## 1. 这份文档回答什么
 
@@ -27,9 +28,10 @@
   -> 汇总、诊断和下一轮方法筛选
 ```
 
-当前阶段的准确结论是：**实验工程框架已经能够产生可信的受控比较，但当前
-`dependency_aware_hard_gate_soft_fill` 没有超过 BM25 和 semantic，不能继续按
-原方法直接扩展到 300M。**
+当前阶段的准确结论是：**实验工程框架已经能够产生可信的受控比较；原
+`dependency_aware_hard_gate_soft_fill` 没有超过 BM25 和 semantic，不能直接
+扩展到 300M。20M 筛选中只有 target-motif 正确顺序候选通过进入 100M 的门槛，
+但它是否真正有效仍必须等待 full-corpus、三随机种子 Stage-C 结果。**
 
 ## 2. 事实来源与复现边界
 
@@ -42,14 +44,15 @@ conda environment: packing
 server HEAD: f79b85e
 ```
 
-服务器工作树在实验期间包含尚未全部同步到 GitHub 的训练拓扑、队列和公开
-评测脚本。因此：
+服务器工作树在实验期间仍以 `f79b85e` 为基线并包含未提交实验产物；当前
+Stage-C 的必要实现、配置、队列、官方 benchmark 适配器和测试已审计并同步到
+GitHub 分支 `codex/experiment-workflow-report`。因此：
 
 - 本文记录实际使用的配置、输入输出和结果；
-- GitHub 当前代码可复现核心数据、graph、packing、QLoRA 和 context-gain
-  模块；
-- 若要从全新 checkout 一键复现本轮公开评测，还需要先将服务器上经过验证的
-  public-benchmark 与 global-48 拓扑脚本单独审计、测试并同步；
+- GitHub 当前分支可复现 target-motif 窗口、same-documents 顺序消融、六卡
+  global-48 QLoRA、核心评测以及 CrossCodeEval/RepoQA 正式评测；
+- 服务器结果的 provenance 仍以输入 hash、脚本 hash、工具 commit、模型
+  revision 和各输出 manifest 为准，不能只引用服务器的 dirty HEAD；
 - 生成数据、模型 checkpoint、benchmark cache 和结果文件保持 gitignored，
   不上传 GitHub。
 
@@ -427,34 +430,43 @@ invalid/superseded run reason
 - base 加五个 adapter 的 MMLU、LCC、RepoBench-P；
 - 六个模型的 dependency context-gain 与负对照；
 - 公开评测 generation-length 修复后的最终重跑。
+- 两轮 20M 方法筛选与相同样本评测：high-precision 顺序假设未通过，
+  target-motif 正确顺序是唯一获准进入 100M 的候选；
+- CrossCodeEval 官方 baseline/oracle 和 RepoQA 8K/500-task 数据冻结、哈希记录、
+  base/PEFT 单样本冒烟；
+- Stage-C full-corpus 构建、六卡三随机种子训练、核心评测、外部正式评测和汇总
+  的接力队列；
+- 上述 Stage-C 队列引用的 packer、关系配置、完整性验证、跨卡拓扑解析、统计
+  汇总脚本和回归测试已同步到 GitHub 分支。
 
-### 尚未完成
+### 运行中或尚未完成
 
-- DataSculpt 100M 训练和同协议评测；
-- CrossCodeEval、RepoQA 正式全量分数（官方适配器、冻结数据和单样本冒烟已完成，
-  当前等待 Stage-C 100M checkpoints）；
+- full-corpus target-motif 正确/随机/反向窗口的构建和逐候选完整性验证；
+- Stage-C 的 15 个 100M checkpoint：五种方法乘 seeds 42/43/44，其中已验证的
+  semantic/BM25 seed42 会复用，其余按六卡 global-48 拓扑运行；
+- CrossCodeEval、RepoQA 正式全量分数（当前等待 Stage-C checkpoints）；
 - HumanEval+ 隔离安全 runner；
-- Stage-C 三随机种子 100M 正式训练（已按六卡 global-48 拓扑排队）；
-- full-corpus 正确/随机/反向依赖顺序训练消融（窗口构建和接力队列已启动）；
-- 新版 selective/high-precision 方法筛选；
-- 服务器 runtime 脚本与 GitHub 主仓库的完整同步。
+- 100M 总门控后的最终机制判定；
+- DataSculpt 被用户明确排除在当前这轮 Stage-C 之外，不属于当前队列的缺失项。
 
 ## 6. 当前决策
 
-当前实验框架保留，不推倒重来。下一步先用 20M–30M 对以下方法做受控筛选：
+当前实验框架保留，不推倒重来。20M 筛选已经完成：high-precision 候选没有
+满足正确顺序优于相同文件随机/反向顺序的门槛；target-motif 正确顺序是唯一
+进入正式 100M 的候选。当前 Stage-C 固定矩阵为：
 
 ```text
 semantic
-dependency_aware_high_precision_hard_only
-dependency_aware_high_precision_same_docs_random_order
-dependency_aware_high_precision_same_docs_reverse_order
-dependency_aware_hard_gate_semantic_fill
-dependency_aware_selective_hard_gate_soft_fill
+bm25
+target_motif_correct
+target_motif_random
+target_motif_reverse
+seeds: 42, 43, 44
 ```
 
-只有正确依赖顺序稳定优于相同文件的随机/反向顺序，并且公开代码任务和
-dependency-specific control 同时改善，才进入 100M 多种子；只有 100M 多种子
-优于强基线，才进入 300M。
+只有 `target_motif_correct` 在三随机种子上稳定优于相同文件的随机/反向顺序，
+同时优于 semantic/BM25，并在公开代码任务和 dependency-specific control 上
+给出一致证据，才进入 300M；否则回到方法设计，不用更大预算放大不确定结果。
 
 ## 7. 相关文档
 

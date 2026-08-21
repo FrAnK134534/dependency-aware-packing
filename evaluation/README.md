@@ -34,13 +34,19 @@ scripts/build_dependency_validation.py
 scripts/build_context_gain_controls.py
 scripts/score_dependency_validation.py
 scripts/summarize_context_gain.py
+scripts/compare_context_gain_models.py
 scripts/score_causal_lm_loss.py
 scripts/build_code_tasks.py
 scripts/score_code_tasks.py
+scripts/verify_packed_candidate.py
+scripts/summarize_public_benchmarks.py
 scripts/run_crosscodeeval_peft.py
 scripts/prepare_repoqa_tasks.py
 scripts/run_repoqa_peft.py
 scripts/summarize_stage_c_external_code_benchmarks.py
+scripts/run_100m_stage_c_three_seed_core_evaluation_queue.sh
+scripts/run_100m_stage_c_external_code_benchmarks_queue.sh
+scripts/run_100m_stage_c_external_summary_watcher.sh
 ```
 
 Cap-sensitivity summary helpers are archived under `archive/legacy_scripts/`.

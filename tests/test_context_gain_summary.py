@@ -6,8 +6,13 @@ from dapacking.metrics.context_gain import (
 )
 
 
-def _record(relation: str, gain: float, tokens: int = 10) -> dict[str, object]:
-    return {
+def _record(
+    relation: str,
+    gain: float,
+    tokens: int = 10,
+    repo: str | None = None,
+) -> dict[str, object]:
+    record: dict[str, object] = {
         "primary_relation": relation,
         "context_gain": gain,
         "loss_without_dependency": 1.0,
@@ -15,6 +20,9 @@ def _record(relation: str, gain: float, tokens: int = 10) -> dict[str, object]:
         "target_tokens_without_dependency": tokens,
         "target_tokens_with_dependency": tokens,
     }
+    if repo is not None:
+        record["repo"] = repo
+    return record
 
 
 def test_context_gain_summary_separates_dependency_and_controls() -> None:
@@ -58,3 +66,37 @@ def test_context_gain_summary_reports_macro_relation_metrics() -> None:
 
     assert macro_gain == pytest.approx(0.25)
     assert macro_positive == pytest.approx(0.75)
+
+
+def test_context_gain_summary_reports_repository_cluster_uncertainty() -> None:
+    records = [
+        _record("import_relation", 1.0, repo="large"),
+        _record("import_relation", 1.0, repo="large"),
+        _record("import_relation", 1.0, repo="large"),
+        _record("import_relation", -1.0, repo="small"),
+    ]
+
+    first = summarize_context_gain_records(
+        records,
+        run="toy",
+        source_files=["toy.jsonl"],
+        bootstrap_samples=200,
+        seed=42,
+        cluster_field="repo",
+    )
+    second = summarize_context_gain_records(
+        records,
+        run="toy",
+        source_files=["toy.jsonl"],
+        bootstrap_samples=200,
+        seed=42,
+        cluster_field="repo",
+    )
+    overall = next(summary for summary in first if summary.scope == "overall_dependency")
+    repeated = next(summary for summary in second if summary.scope == "overall_dependency")
+
+    assert overall.mean_context_gain == pytest.approx(0.5)
+    assert overall.cluster_count == 2
+    assert overall.cluster_mean_context_gain == pytest.approx(0.0)
+    assert overall.cluster_ci95_low == repeated.cluster_ci95_low
+    assert overall.cluster_ci95_high == repeated.cluster_ci95_high

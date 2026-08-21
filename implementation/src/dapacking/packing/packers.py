@@ -72,8 +72,18 @@ class BasePacker(ABC):
         documents: list[Document],
         truncated_tokens: int = 0,
     ) -> PackedSample:
+        documents, wrapper_fit_truncated_tokens = _fit_documents_to_context(
+            documents,
+            self.config.max_tokens,
+        )
+        truncated_tokens += wrapper_fit_truncated_tokens
         content = "\n\n".join(format_document_for_window(doc) for doc in documents)
         token_count = count_tokens(content)
+        if token_count > self.config.max_tokens:
+            raise RuntimeError(
+                f"packed sample exceeds context after final fit: "
+                f"tokens={token_count} max_tokens={self.config.max_tokens}"
+            )
         dep_score = (
             average_dependency_score(documents, self.config.dependency_weights)
             if self.config.method.startswith("dependency_aware_")
@@ -91,6 +101,7 @@ class BasePacker(ABC):
                 "dependency_score": round(dep_score, 4),
                 "token_utilization": round(token_count / self.config.max_tokens, 4),
                 "truncated_tokens": truncated_tokens,
+                "wrapper_fit_truncated_tokens": wrapper_fit_truncated_tokens,
                 "truncation_rate": round(truncated_tokens / max(token_count + truncated_tokens, 1), 4),
                 "semantic_similarity": round(semantic_similarity, 4),
                 "redundant_pair_rate": round(redundant_pair_rate, 4),
@@ -1250,6 +1261,54 @@ class DependencyAwareSelectiveHardGateSoftFillNoRedundancyPacker(
     use_redundancy_penalty = False
 
 
+class DependencyAwareStrictHardGateSoftFillPacker(
+    DependencyAwareSelectiveHardGateSoftFillPacker
+):
+    """Selective hard/soft packing without same-directory gate bypasses."""
+
+    def _best_token_fit_candidate(
+        self,
+        current: list[Document],
+        candidates: list[Document],
+        current_tokens: int,
+        token_counts: dict[str, int],
+        dependency_scores: dict[str, dict[str, float]],
+    ) -> tuple[Document | None, float]:
+        remaining_budget = self.config.max_tokens - current_tokens
+        if remaining_budget <= 0:
+            return None, -1.0
+
+        best_doc: Document | None = None
+        best_score = -1.0
+        for candidate in candidates:
+            candidate_tokens = token_counts[candidate.docid]
+            if candidate_tokens > remaining_budget:
+                continue
+            dependency_bonus = max(
+                dependency_scores.get(existing.docid, {}).get(candidate.docid, 0.0)
+                for existing in current
+            )
+            if dependency_bonus < self.token_fit_dependency_threshold:
+                continue
+            redundancy_penalty = (
+                max(token_jaccard(existing, candidate) for existing in current)
+                if self.use_redundancy_penalty
+                else 0.0
+            )
+            if self.use_redundancy_penalty and redundancy_penalty >= self.config.redundancy_threshold:
+                continue
+            fit_score = candidate_tokens / max(remaining_budget, 1)
+            score = (
+                0.62 * fit_score
+                + 0.38 * dependency_bonus
+                - 0.25 * redundancy_penalty
+            )
+            if score > best_score:
+                best_doc = candidate
+                best_score = score
+        return best_doc, best_score
+
+
 class DependencyAwareHardGateSemanticFillPacker(DependencyAwarePacker):
     token_fit_fill = True
     hard_labels = frozenset(DEFAULT_HIGH_PRECISION_RELATIONS)
@@ -1417,6 +1476,224 @@ class DependencyAwareHardGateSemanticFillPacker(DependencyAwarePacker):
         return best_doc, best_score
 
 
+class DependencyAwareTargetMotifPacker(DependencyAwarePacker):
+    """Pack target-centred dependency motifs plus a shared semantic background.
+
+    Every treatment motif contains one to three directed predecessors followed
+    by their target.  Motifs are kept intact while best-fit packing combines
+    multiple motifs from the same repository.  Documents that cannot enter a
+    high-confidence motif are packed separately with the semantic baseline;
+    unrelated background documents are therefore never inserted into a motif.
+    """
+
+    allowed_dependency_labels = frozenset(
+        {
+            "import_relation",
+            "test_source_relation",
+        }
+    )
+    max_supports_per_target: int = 3
+
+    def pack(self, documents: list[Document]) -> list[PackedSample]:
+        documents, truncated_by_docid = self._prepare_documents(documents)
+        token_counts = dict(self._prepared_token_counts)
+        doc_by_id = {document.docid: document for document in documents}
+        edges = self._load_or_build_dependency_edges(documents)
+        dependency_scores = self._dependency_scores_from_edges(edges)
+        motifs = self._build_target_motifs(
+            documents,
+            token_counts,
+            dependency_scores,
+        )
+        motif_docids = {
+            docid
+            for motif in motifs
+            for docid in motif
+        }
+        motif_windows = self._pack_motifs_by_group(
+            motifs,
+            doc_by_id,
+            token_counts,
+        )
+
+        samples: list[PackedSample] = []
+        for docids, motif_count in motif_windows:
+            window_documents = [doc_by_id[docid] for docid in docids]
+            sample = self._make_sample(
+                len(samples),
+                window_documents,
+                self._sample_truncated_tokens(window_documents, truncated_by_docid),
+            )
+            sample.stats.update(
+                {
+                    "window_role": "dependency_motif",
+                    "motif_count": motif_count,
+                    "motif_doc_ratio": 1.0,
+                }
+            )
+            samples.append(sample)
+
+        residual_documents = [
+            document
+            for document in documents
+            if document.docid not in motif_docids
+        ]
+        if residual_documents:
+            background_config = PackingConfig(
+                method="semantic",
+                max_tokens=self.config.max_tokens,
+                seed=self.config.seed,
+                min_similarity_score=self.config.min_similarity_score,
+                candidate_pool_size=self.config.candidate_pool_size,
+                redundancy_threshold=self.config.redundancy_threshold,
+                tokenizer_name=self.config.tokenizer_name,
+                tokenizer_local_files_only=self.config.tokenizer_local_files_only,
+                tokenizer_trust_remote_code=self.config.tokenizer_trust_remote_code,
+                show_progress=self.config.show_progress,
+                progress_position=self.config.progress_position,
+                intra_method_workers=self.config.intra_method_workers,
+            )
+            background_samples = SemanticPacker(background_config).pack(residual_documents)
+            for background in background_samples:
+                window_documents = [doc_by_id[docid] for docid in background.docids]
+                sample = self._make_sample(
+                    len(samples),
+                    window_documents,
+                    self._sample_truncated_tokens(window_documents, truncated_by_docid),
+                )
+                sample.stats.update(
+                    {
+                        "window_role": "semantic_background",
+                        "motif_count": 0,
+                        "motif_doc_ratio": 0.0,
+                    }
+                )
+                samples.append(sample)
+
+        packed_docids = [docid for sample in samples for docid in sample.docids]
+        if len(packed_docids) != len(documents) or len(set(packed_docids)) != len(documents):
+            raise RuntimeError(
+                "target motif packing must preserve every prepared document exactly once"
+            )
+        return samples
+
+    def _build_target_motifs(
+        self,
+        documents: list[Document],
+        token_counts: dict[str, int],
+        dependency_scores: dict[str, dict[str, float]],
+    ) -> list[tuple[str, ...]]:
+        doc_by_id = {document.docid: document for document in documents}
+        incoming: dict[str, list[tuple[str, float]]] = defaultdict(list)
+        for source_docid, targets in dependency_scores.items():
+            source = doc_by_id.get(source_docid)
+            if source is None:
+                continue
+            for target_docid, score in targets.items():
+                target = doc_by_id.get(target_docid)
+                if target is None or source_docid == target_docid:
+                    continue
+                if document_group(source) != document_group(target):
+                    continue
+                incoming[target_docid].append((source_docid, score))
+
+        target_order = sorted(
+            incoming,
+            key=lambda target_docid: (
+                len(incoming[target_docid]),
+                sum(score for _, score in incoming[target_docid]),
+                token_counts[target_docid],
+                target_docid,
+            ),
+            reverse=True,
+        )
+        remaining = {document.docid for document in documents}
+        motifs: list[tuple[str, ...]] = []
+
+        for target_docid in target_order:
+            if target_docid not in remaining:
+                continue
+            target_tokens = token_counts[target_docid]
+            ranked_sources = sorted(
+                (
+                    (source_docid, score)
+                    for source_docid, score in incoming[target_docid]
+                    if source_docid in remaining
+                ),
+                key=lambda item: (
+                    item[1] / max(token_counts[item[0]], 1),
+                    item[1],
+                    -token_counts[item[0]],
+                    item[0],
+                ),
+                reverse=True,
+            )
+            supports: list[str] = []
+            motif_tokens = target_tokens
+            for source_docid, _ in ranked_sources:
+                source_tokens = token_counts[source_docid]
+                if motif_tokens + source_tokens > self.config.max_tokens:
+                    continue
+                supports.append(source_docid)
+                motif_tokens += source_tokens
+                if len(supports) >= self.max_supports_per_target:
+                    break
+
+            if not supports:
+                continue
+            motif = tuple([*supports, target_docid])
+            motifs.append(motif)
+            remaining.difference_update(motif)
+
+        return motifs
+
+    def _pack_motifs_by_group(
+        self,
+        motifs: list[tuple[str, ...]],
+        doc_by_id: dict[str, Document],
+        token_counts: dict[str, int],
+    ) -> list[tuple[tuple[str, ...], int]]:
+        motifs_by_group: dict[str, list[tuple[tuple[str, ...], int]]] = defaultdict(list)
+        for motif in motifs:
+            target = doc_by_id[motif[-1]]
+            motif_tokens = sum(token_counts[docid] for docid in motif) + 2 * max(
+                len(motif) - 1,
+                0,
+            )
+            motifs_by_group[document_group(target)].append((motif, motif_tokens))
+
+        packed: list[tuple[tuple[str, ...], int]] = []
+        for group in sorted(motifs_by_group):
+            group_motifs = sorted(
+                motifs_by_group[group],
+                key=lambda item: (item[1], item[0]),
+                reverse=True,
+            )
+            bins: list[tuple[int, list[str], int]] = []
+            for motif, motif_tokens in group_motifs:
+                best_index: int | None = None
+                best_used = -1
+                for index, (used_tokens, _, _) in enumerate(bins):
+                    combined_tokens = used_tokens + motif_tokens + 2
+                    if combined_tokens <= self.config.max_tokens and used_tokens > best_used:
+                        best_index = index
+                        best_used = used_tokens
+                if best_index is None:
+                    bins.append((motif_tokens, list(motif), 1))
+                    continue
+                used_tokens, docids, motif_count = bins[best_index]
+                docids.extend(motif)
+                bins[best_index] = (
+                    used_tokens + motif_tokens + 2,
+                    docids,
+                    motif_count + 1,
+                )
+
+            packed.extend((tuple(docids), motif_count) for _, docids, motif_count in bins)
+
+        return packed
+
+
 class DependencyAwareHardPlusSoftOrderAblationPacker(DependencyAwareHardGateSoftFillPacker):
     order_mode: str = "dependency"
 
@@ -1504,6 +1781,49 @@ def average_dependency_score(
 
 def format_document_for_window(document: Document) -> str:
     return f"<doc id=\"{document.docid}\" path=\"{document.path}\">\n{document.content}\n</doc>"
+
+
+def _fit_documents_to_context(
+    documents: list[Document],
+    max_tokens: int,
+) -> tuple[list[Document], int]:
+    """Apply a final real-tokenizer fit after document wrappers are joined.
+
+    Packing heuristics use cached per-document token counts for speed. BPE
+    boundaries can nevertheless add a few tokens when wrapped documents are
+    concatenated. Trim the longest document minimally so the serialized sample
+    itself, rather than the estimate, is guaranteed to fit.
+    """
+
+    fitted = list(documents)
+    truncated_total = 0
+    for _ in range(32):
+        content = "\n\n".join(format_document_for_window(doc) for doc in fitted)
+        token_count = count_tokens(content)
+        if token_count <= max_tokens:
+            return fitted, truncated_total
+
+        overflow = token_count - max_tokens
+        longest_index = max(
+            range(len(fitted)),
+            key=lambda index: count_tokens(fitted[index].content),
+        )
+        longest = fitted[longest_index]
+        content_tokens = count_tokens(longest.content)
+        keep_tokens = content_tokens - overflow - 4
+        if keep_tokens < 1:
+            raise RuntimeError(
+                f"cannot fit wrapped documents without removing document {longest.docid}"
+            )
+        content, truncated = truncate_to_tokens(longest.content, keep_tokens)
+        if truncated <= 0:
+            raise RuntimeError(
+                f"failed to reduce wrapped document {longest.docid}"
+            )
+        fitted[longest_index] = Document(longest.docid, content, longest.metadata)
+        truncated_total += truncated
+
+    raise RuntimeError("failed to fit wrapped documents after 32 truncation attempts")
 
 
 def document_window_tokens(document: Document) -> int:
@@ -1639,6 +1959,7 @@ def _packer_registry() -> dict[str, type[BasePacker]]:
         "dependency_aware_soft_structure_only": DependencyAwareSoftStructureOnlyPacker,
         "dependency_aware_hard_plus_soft_rule": DependencyAwareHardPlusSoftRulePacker,
         "dependency_aware_hard_gate_semantic_fill": DependencyAwareHardGateSemanticFillPacker,
+        "dependency_aware_target_motif": DependencyAwareTargetMotifPacker,
         "dependency_aware_hard_gate_soft_fill": DependencyAwareHardGateSoftFillPacker,
         "dependency_aware_hard_gate_soft_fill_no_redundancy": (
             DependencyAwareHardGateSoftFillNoRedundancyPacker
@@ -1648,6 +1969,9 @@ def _packer_registry() -> dict[str, type[BasePacker]]:
         ),
         "dependency_aware_selective_hard_gate_soft_fill_no_redundancy": (
             DependencyAwareSelectiveHardGateSoftFillNoRedundancyPacker
+        ),
+        "dependency_aware_strict_hard_gate_soft_fill": (
+            DependencyAwareStrictHardGateSoftFillPacker
         ),
         "dependency_aware_hard_plus_soft_same_docs_random_order": (
             DependencyAwareHardPlusSoftSameDocsRandomOrderPacker
