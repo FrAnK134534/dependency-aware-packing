@@ -431,10 +431,11 @@ invalid/superseded run reason
 ### 尚未完成
 
 - DataSculpt 100M 训练和同协议评测；
-- CrossCodeEval、RepoQA 等剩余公开代码 benchmark；
+- CrossCodeEval、RepoQA 正式全量分数（官方适配器、冻结数据和单样本冒烟已完成，
+  当前等待 Stage-C 100M checkpoints）；
 - HumanEval+ 隔离安全 runner；
-- 多随机种子；
-- 正确/随机/反向依赖顺序训练消融；
+- Stage-C 三随机种子 100M 正式训练（已按六卡 global-48 拓扑排队）；
+- full-corpus 正确/随机/反向依赖顺序训练消融（窗口构建和接力队列已启动）；
 - 新版 selective/high-precision 方法筛选；
 - 服务器 runtime 脚本与 GitHub 主仓库的完整同步。
 

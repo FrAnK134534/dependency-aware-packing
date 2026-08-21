@@ -37,6 +37,10 @@ scripts/summarize_context_gain.py
 scripts/score_causal_lm_loss.py
 scripts/build_code_tasks.py
 scripts/score_code_tasks.py
+scripts/run_crosscodeeval_peft.py
+scripts/prepare_repoqa_tasks.py
+scripts/run_repoqa_peft.py
+scripts/summarize_stage_c_external_code_benchmarks.py
 ```
 
 Cap-sensitivity summary helpers are archived under `archive/legacy_scripts/`.
@@ -125,3 +129,46 @@ identifier F1. Dependency retrieval and code needle report normalized exact
 match, substring match, and token F1. Code-needle rows are additionally grouped
 by insertion depth. Repeat with `16384` and the 16K adapters; do not merge 8K
 and 16K raw records into one run.
+
+## Official CrossCodeEval and RepoQA adapters
+
+The public benchmark adapters load the base model or a PEFT adapter directly;
+they do not merge temporary full models. Their generated artifacts and pinned
+tool checkouts stay under the gitignored `evaluation/outputs/public_benchmarks/`.
+
+The frozen Stage-C setup is:
+
+```text
+CrossCodeEval tool commit: 40c68d2b7ca2a8eae95d901ac80e6a540a84a53d
+CrossCodeEval Python baseline: line_completion.jsonl
+CrossCodeEval retrieval with reference: line_completion_oracle_unixcoder_cosine_sim.jsonl
+RepoQA tool commit: 88480ee01180ef97a83df891e022a07df0abebd6 (v0.1.2)
+RepoQA dataset: repoqa-2024-04-20.json
+RepoQA main context size: 8192 CodeLlama-tokenizer tokens
+```
+
+`line_completion_rg1_unixcoder_cosine_sim.jsonl` is standard retrieval from an
+in-file query. It is not the paper's retrieval-with-reference/oracle condition.
+The CrossCodeEval wrapper rejects mislabeled prompt/mode combinations.
+
+RepoQA task construction is deliberately separate from generation. Build and
+hash the 500 official tasks once, then give the same task JSONL to every model:
+
+```bash
+python evaluation/scripts/prepare_repoqa_tasks.py \
+  --tool-root evaluation/outputs/public_benchmarks/tools/repoqa \
+  --dataset evaluation/outputs/public_benchmarks/datasets/repoqa/repoqa-2024-04-20.json \
+  --context-tokenizer evaluation/outputs/public_benchmarks/models/codellama_CodeLlama-7b-Instruct-hf_tokenizer \
+  --output evaluation/outputs/public_benchmarks/datasets/repoqa/repoqa_tasks_8k_2024-04-20.jsonl \
+  --code-context-size 8192 \
+  --languages python cpp java typescript rust \
+  --local-files-only
+```
+
+For the formal three-seed Stage-C matrix, use
+`run_100m_stage_c_external_code_benchmarks_queue.sh` after the core benchmark
+queue. It runs CrossCodeEval baseline and oracle plus RepoQA 8K for base and all
+15 adapters. `run_100m_stage_c_external_summary_watcher.sh` then reports
+absolute scores, deltas from base, three-seed mean/SD, and paired
+repository/project-cluster bootstrap confidence intervals. Smoke runs may use
+4-bit loading and a sample limit; formal scores use BF16 and the full datasets.
